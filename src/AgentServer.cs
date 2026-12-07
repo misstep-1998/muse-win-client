@@ -16,17 +16,21 @@ namespace MuseClient
 {
     // Built-in desktop-control agent, ported 1:1 from muse-agent.ps1 (MuseWinAgent).
     // Listens on 127.0.0.1:8765 ONLY. Every request must carry the token stored in
-    // agent-token.txt inside the MuseWinAgent folder (same file the PowerShell
-    // agent used, so existing call patterns keep working). Same endpoints and
+    // agent-token.txt next to Muse.exe (migrated from the old MuseWinAgent folder
+    // on first run, so the same token keeps working). Same endpoints and
     // response semantics as the PowerShell version.
     internal sealed class AgentServer
     {
         private const int Port = 8765;
 
-        private static readonly string AgentDir = @"D:\桌面\MuseWinAgent";
+        // Token/log live in the exe's own folder (v1.1.1+), so the whole client
+        // is one self-contained folder. MigrateLegacyFiles() below pulls the
+        // token over from the old MuseWinAgent folder on first run.
+        private static readonly string AgentDir = AppContext.BaseDirectory;
         private static readonly string TokenFile = Path.Combine(AgentDir, "agent-token.txt");
         private static readonly string LogFile = Path.Combine(AgentDir, "agent.log");
         private static readonly string PidFile = Path.Combine(AgentDir, "agent.pid");
+        private const string LegacyAgentDir = @"D:\桌面\MuseWinAgent";
 
         private readonly Control _ui;
         private TcpListener _listener;
@@ -55,6 +59,7 @@ namespace MuseClient
             try
             {
                 Directory.CreateDirectory(AgentDir);
+                MigrateLegacyFiles();
                 _token = LoadOrCreateToken();
             }
             catch (Exception ex)
@@ -72,6 +77,29 @@ namespace MuseClient
         {
             _stopped = true;
             try { if (_listener != null) _listener.Stop(); } catch { }
+        }
+
+        // One-time migration from the pre-1.1.1 layout: if the exe folder has no
+        // token yet but the legacy MuseWinAgent folder does, copy it (and the
+        // log) over so the SAME token keeps working. Copy only, never move:
+        // the legacy folder stays intact until the user cleans it up.
+        private static void MigrateLegacyFiles()
+        {
+            try
+            {
+                if (string.Equals(AgentDir.TrimEnd('\\'), LegacyAgentDir, StringComparison.OrdinalIgnoreCase)) return;
+                string legacyToken = Path.Combine(LegacyAgentDir, "agent-token.txt");
+                if (!File.Exists(TokenFile) && File.Exists(legacyToken))
+                {
+                    File.Copy(legacyToken, TokenFile);
+                    string legacyLog = Path.Combine(LegacyAgentDir, "agent.log");
+                    if (!File.Exists(LogFile) && File.Exists(legacyLog))
+                    {
+                        try { File.Copy(legacyLog, LogFile); } catch { }
+                    }
+                }
+            }
+            catch { }
         }
 
         private static string LoadOrCreateToken()
