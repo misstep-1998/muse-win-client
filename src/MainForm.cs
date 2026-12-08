@@ -42,7 +42,7 @@ namespace MuseClient
         // the Windows 11 Fluent title-bar model: 46px-wide caption buttons
         // with 10px glyphs, close hover #E81123, system-handled 8px radius.
         private const bool UseCustomChrome = true;
-        private const int SidebarPanelWidth = 238;
+        private const int SidebarPanelWidth = 252;
         private const int StripHeight = 38;
 
         private sealed class AccountEntry
@@ -100,7 +100,7 @@ namespace MuseClient
                 catch
                 {
                 }
-                return "1.4.0";
+                return "1.4.1";
             }
         }
 
@@ -115,8 +115,22 @@ namespace MuseClient
         private bool _accountOpen;
         private bool _themeOpen;
         private DateTime _chipSuppressUntil = DateTime.MinValue;
+        private DateTime _accountRowSuppressUntil = DateTime.MinValue;
         private DateTime _appearanceSuppressUntil = DateTime.MinValue;
         private bool _lastMaximized;
+        private bool _historyBusy;
+        private bool _historyInitialCloseDone;
+        private bool _historyPending;
+        private bool _historyFallback = true;
+        private int _historyLoadedIndex = -2;
+
+        // TEMP DIAG hook (v1.4.1 page-recon builds only; the final build
+        // ships with DiagEnabled = false). When enabled, JS dropped into
+        // C:\Users\78352\v141\diag\script.js runs in the page and its
+        // return value lands in result.txt next to it.
+        private const bool DiagEnabled = false;
+        private System.Windows.Forms.Timer _diagTimer;
+        private DateTime _diagLastWrite = DateTime.MinValue;
 
         private readonly SidebarPanel _sidebar;
         private readonly TitleStripPanel _titleStrip;
@@ -132,6 +146,7 @@ namespace MuseClient
         public MainForm()
         {
             Text = "Muse";
+            AutoScaleMode = AutoScaleMode.Dpi;
             Width = 1200;
             Height = 800;
             MinimumSize = new Size(780, 540);
@@ -154,6 +169,14 @@ namespace MuseClient
             AppearanceBtn.Click += AppearanceButton_Click;
             NewChatBtn.Click += NewChatButton_Click;
             SearchBoxCtl.Click += SearchBox_Click;
+            _sidebar.SearchNav.Click += SearchBox_Click;
+            _sidebar.AccountRow.Click += AccountRow_Click;
+            foreach (NavRowButton row in _sidebar.Sections)
+            {
+                row.Click += SectionButton_Click;
+            }
+            _sidebar.History.ItemClicked += HistoryItem_Click;
+            _sidebar.History.HeaderClicked += () => RefreshHistoryAsync();
 
             // Right side: slim title strip over the web host. The web host
             // keeps a resize rim (right/bottom) while not maximized.
@@ -182,6 +205,14 @@ namespace MuseClient
             Controls.Add(_rightPanel);
             Controls.Add(_sidebar);
             LayoutShell();
+            UiArt.Scale = DpiScale;
+            _sidebar.LayoutScale = DpiScale;
+            DpiChanged += (sender, args) =>
+            {
+                UiArt.Scale = DpiScale;
+                _sidebar.LayoutScale = DpiScale;
+                LayoutShell();
+            };
 
             // The form's own background shows in the gaps around the card;
             // dragging there moves the window, edges resize it.
@@ -203,6 +234,13 @@ namespace MuseClient
                 CloseAllPanels();
             };
             Move += (sender, args) => CloseAllPanels();
+
+            if (DiagEnabled)
+            {
+                _diagTimer = new System.Windows.Forms.Timer { Interval = 1500 };
+                _diagTimer.Tick += DiagTimer_Tick;
+                _diagTimer.Start();
+            }
 
             Shown += async (sender, args) =>
             {
@@ -306,12 +344,16 @@ namespace MuseClient
         // Floating-card layout: the sidebar card floats on the form's
         // background with margins on all sides; the right panel (title
         // strip + web host) fills the remaining space edge to edge.
+        private float DpiScale { get { return DeviceDpi / 96f; } }
+
+        private int LS(double v) { return (int)Math.Round(v * DpiScale); }
+
         private void LayoutShell()
         {
             if (_sidebar == null || _rightPanel == null) return;
-            _sidebar.SetBounds(6, 6, SidebarPanelWidth,
-                Math.Max(220, ClientSize.Height - 12));
-            int rx = 6 + SidebarPanelWidth + 4;
+            _sidebar.SetBounds(LS(6), LS(6), LS(SidebarPanelWidth),
+                Math.Max(LS(220), ClientSize.Height - LS(12)));
+            int rx = LS(6) + LS(SidebarPanelWidth) + LS(4);
             _rightPanel.SetBounds(rx, 0,
                 Math.Max(120, ClientSize.Width - rx), ClientSize.Height);
         }
@@ -404,6 +446,36 @@ namespace MuseClient
             }
         }
 
+        private async void DiagTimer_Tick(object sender, EventArgs e)
+        {
+            string dir = @"C:\Users\78352\v141\diag";
+            try
+            {
+                string sp = Path.Combine(dir, "script.js");
+                if (!File.Exists(sp)) return;
+                DateTime wt = File.GetLastWriteTimeUtc(sp);
+                if (wt == _diagLastWrite) return;
+                var wv = _webView;
+                if (wv == null || wv.CoreWebView2 == null) return; // retry next tick
+                _diagLastWrite = wt;
+                string script = File.ReadAllText(sp);
+                string raw = await wv.CoreWebView2.ExecuteScriptAsync(script);
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "result.txt"),
+                    wt.ToString("o") + "\n" + (raw ?? "null"));
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    Directory.CreateDirectory(dir);
+                    File.WriteAllText(Path.Combine(dir, "result.txt"),
+                        "ERROR " + ex.Message);
+                }
+                catch { }
+            }
+        }
+
         // ---------------- themes ----------------
 
         private void ApplyTheme(string id, bool save)
@@ -430,15 +502,30 @@ namespace MuseClient
         // composer card) — page interaction is untouched. Re-applied on
         // NavigationCompleted and whenever the theme changes.
 
-        private const string DarkPageScript = @"(function(){var id='muse-theme-style';var old=document.getElementById(id);if(old)old.remove();var s=document.createElement('style');s.id=id;s.textContent=':root{color-scheme:dark !important}html,body{background-color:#17181c !important}body{color:#ececf1 !important}div,section,article,aside,header,footer,main,nav,form,fieldset,ul,ol,li,table,thead,tbody,tr,td,th,figure,figcaption,details,summary,[role=""dialog""],[role=""menu""],[role=""tooltip""],[role=""listbox""],[role=""option""]{background-color:#1e1f24 !important}span,p,a,li,td,th,label,strong,em,small,time,h1,h2,h3,h4,h5,h6,div,section,article{color:#ececf1 !important}a{color:#a8c0ff !important}button,input,textarea,select,[role=""button""]{background-color:#26272e !important;color:#ececf1 !important;border-color:#3a3b44 !important}input::placeholder,textarea::placeholder{color:#8a8f98 !important}pre,code{background-color:#26272e !important;color:#e6e6eb !important}svg{color:#c9cad1 !important}*{border-color:#3a3b44 !important;box-shadow:none !important}::selection{background-color:#3d5a99 !important;color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#3f4048 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}';(document.head||document.documentElement).appendChild(s);})();";
+        // CSS injected per theme. All three share the same structure:
+        // blend the page background with the shell, hide the page's own
+        // dock (its functions moved into our sidebar), purple user
+        // bubbles + send button, and float the composer as a big capsule.
+        private const string LightCssA = @"html,body{background-color:#f5f5f6 !important}body>div:first-of-type,main{background-color:#f5f5f6 !important}div[class*=""bg-bg-primary""]{background-color:#f5f5f6 !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}[class*=""hatch-agent-bubble-bg""]{background-color:#ffffff !important;box-shadow:0 1px 3px rgba(25,25,50,.07) !important}.muse-composer-card{border-radius:24px !important;background-color:#ffffff !important;box-shadow:0 12px 32px rgba(25,25,50,.13),0 2px 6px rgba(25,25,50,.06) !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important}.muse-send-btn svg{color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#c9c9cf !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}";
 
-        private const string RemovePageStyleScript = @"(function(){var e=document.getElementById('muse-theme-style');if(e)e.remove();})();";
+        private const string LightCssC = @"html,body{background-color:#e9eef5 !important}body>div:first-of-type,main{background-color:#e9eef5 !important}div[class*=""bg-bg-primary""]{background-color:#e9eef5 !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}[class*=""hatch-agent-bubble-bg""]{background-color:#ffffff !important;box-shadow:0 1px 3px rgba(25,40,80,.08) !important}.muse-composer-card{border-radius:24px !important;background-color:#ffffff !important;box-shadow:0 12px 32px rgba(25,40,80,.13),0 2px 6px rgba(25,40,80,.06) !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important}.muse-send-btn svg{color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#bfc9d8 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}";
 
-        // Light blend for themes A/C: page background takes the shell's
-        // page color (__BG__), scrollbars soften, and the composer (the
-        // editable box near the bottom) gets its card container tagged so
-        // the stylesheet can float it with rounded corners + soft shadow.
-        private const string LightPageScript = @"(function(){var id='muse-theme-style';var old=document.getElementById(id);if(old)old.remove();var s=document.createElement('style');s.id=id;s.textContent='html,body{background-color:__BG__ !important}body>div:first-of-type,main{background-color:__BG__ !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#c9c9cf !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}.muse-composer-card{border-radius:20px !important;box-shadow:0 10px 30px rgba(25,25,50,.10),0 2px 6px rgba(25,25,50,.05) !important}';(document.head||document.documentElement).appendChild(s);try{var eds=document.querySelectorAll('textarea,[contenteditable=""true""]');for(var i=0;i<eds.length;i++){var ed=eds[i];var r=ed.getBoundingClientRect();if(r.width<200||r.bottom<window.innerHeight*0.55)continue;var n=ed;for(var k=0;k<7;k++){n=n.parentElement;if(!n)break;var nr=n.getBoundingClientRect();var cs=getComputedStyle(n);if(nr.width>280&&(parseFloat(cs.borderTopLeftRadius)>4||cs.boxShadow!=='none'||(cs.borderTopStyle!=='none'&&parseFloat(cs.borderTopWidth)>0))){n.classList.add('muse-composer-card');break;}}break;}}catch(e){}})();";
+        private const string DarkCss = @":root{color-scheme:dark !important}html,body{background-color:#17181c !important}body{color:#ececf1 !important}div,section,article,aside,header,footer,main,nav,form,fieldset,ul,ol,li,table,thead,tbody,tr,td,th,figure,figcaption,details,summary,[role=""dialog""],[role=""menu""],[role=""tooltip""],[role=""listbox""],[role=""option""]{background-color:#1e1f24 !important}span,p,a,li,td,th,label,strong,em,small,time,h1,h2,h3,h4,h5,h6,div,section,article{color:#ececf1 !important}a{color:#a8c0ff !important}button,input,textarea,select,[role=""button""]{background-color:#26272e !important;color:#ececf1 !important;border-color:#3a3b44 !important}input::placeholder,textarea::placeholder{color:#8a8f98 !important}pre,code{background-color:#26272e !important;color:#e6e6eb !important}svg{color:#c9cad1 !important}*{border-color:#3a3b44 !important;box-shadow:none !important}::selection{background-color:#3d5a99 !important;color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#3f4048 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}.muse-composer-card{background-color:#26272e !important;border-radius:24px !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important}.muse-send-btn svg{color:#ffffff !important}";
+
+        // Tagging pass (all themes): collapse the dock's layout inset,
+        // tag the dock root, the composer card and the send button so the
+        // stylesheet can reach them. A MutationObserver re-tags after the
+        // app re-renders (installed once per document).
+        private const string TaggerJs = @"function __lab(el){var t='';if(el.getAttribute){t=el.getAttribute('aria-label')||el.getAttribute('title')||'';}if(!t)t=el.textContent||'';return t.replace(/\s+/g,' ').trim();}function __tagAll(){try{var divs=document.querySelectorAll('div');for(var i=0;i<divs.length;i++){var cn=divs[i].className;if(typeof cn==='string'&&cn.indexOf('start-0')>=0&&cn.indexOf('bottom-0')>=0&&cn.indexOf('z-[')>=0){var rw=divs[i].getBoundingClientRect().width;document.documentElement.style.setProperty('--hatch-shell-nav-inset',(rw>100?Math.round(rw-72):0)+'px');var inner=divs[i].querySelector(':scope>div');if(inner){var ch=inner.children;for(var c=0;c<ch.length;c++){var cr=ch[c].getBoundingClientRect();if(cr.width>50&&cr.width<90&&cr.left<4){ch[c].classList.add('muse-dockcol');break;}}}break;}}var eds=document.querySelectorAll('textarea,[contenteditable=""true""]');for(var j=0;j<eds.length;j++){var ed=eds[j];var r=ed.getBoundingClientRect();if(r.width<200||r.bottom<window.innerHeight*0.55)continue;var n=ed,card=null;for(var k=0;k<7&&n;k++){n=n.parentElement;if(!n)break;var nr=n.getBoundingClientRect();var cs=getComputedStyle(n);if(nr.width>280&&parseFloat(cs.borderTopLeftRadius)>4){card=n;break;}}if(card){card.classList.add('muse-composer-card');var btns=card.querySelectorAll('button');for(var b=0;b<btns.length;b++){var bl=__lab(btns[b]);if(bl.indexOf('发送')>=0||/send/i.test(bl)){btns[b].classList.add('muse-send-btn');}}}break;}}catch(e){}}window.__museTagAll=__tagAll;__tagAll();if(!window.__museTagObs){window.__museTagObs=1;var __pend=false;new MutationObserver(function(){if(__pend)return;__pend=true;setTimeout(function(){__pend=false;if(window.__museTagAll)window.__museTagAll();},300);}).observe(document.documentElement,{childList:true,subtree:true});}";
+
+        private static string BuildPageScript(string css)
+        {
+            return "(function(){var id='muse-theme-style';var old=document.getElementById(id);"
+                + "if(old)old.remove();var s=document.createElement('style');s.id=id;"
+                + "s.textContent='" + css + "';"
+                + "(document.head||document.documentElement).appendChild(s);"
+                + TaggerJs + "})();";
+        }
 
         private async void ApplyPageTheme()
         {
@@ -446,20 +533,10 @@ namespace MuseClient
             {
                 var wv = _webView;
                 if (wv == null || wv.CoreWebView2 == null) return;
-                if (_themeId == "B")
-                {
-                    await wv.CoreWebView2.ExecuteScriptAsync(DarkPageScript);
-                }
-                else if (_themeId == "C")
-                {
-                    await wv.CoreWebView2.ExecuteScriptAsync(
-                        LightPageScript.Replace("__BG__", "#e9eef5"));
-                }
-                else
-                {
-                    await wv.CoreWebView2.ExecuteScriptAsync(
-                        LightPageScript.Replace("__BG__", "#f5f5f6"));
-                }
+                string css = _themeId == "B" ? DarkCss
+                    : _themeId == "C" ? LightCssC
+                    : LightCssA;
+                await wv.CoreWebView2.ExecuteScriptAsync(BuildPageScript(css));
             }
             catch
             {
@@ -506,16 +583,24 @@ namespace MuseClient
             {
                 await Task.Delay(700);
                 ApplyPageTheme();
+                DelayedHistoryRefresh();
                 return;
             }
             if (r1 == "opened-panel")
             {
-                await Task.Delay(900);
+                await Task.Delay(600);
+                string probe = await ExecPageScript(HistoryProbeScript);
+                if (probe != "open")
+                {
+                    await ToggleChatPanelCdpAsync();
+                    await Task.Delay(900);
+                }
                 string r2 = await ExecPageScript(NewChatFollowScript);
                 if (r2.StartsWith("clicked"))
                 {
                     await Task.Delay(700);
                     ApplyPageTheme();
+                    DelayedHistoryRefresh();
                     return;
                 }
             }
@@ -553,6 +638,255 @@ namespace MuseClient
             }
         }
 
+
+        // ---------------- sidebar sections + history (v1.4.1) ----------------
+        // The page's own dock is hidden by CSS; our sidebar rows click its
+        // controls in the page. JS .click() alone does not switch views
+        // for the app's rows — a full pointer/mouse event sequence does
+        // (verified live). Anchors are the exception: they need .click().
+
+        private const string LabJs = @"function __lab(el){var t='';if(el.getAttribute){t=el.getAttribute('aria-label')||el.getAttribute('title')||'';}if(!t)t=el.textContent||'';return t.replace(/\s+/g,' ').trim();}";
+        private const string VisJs = @"function __vis(el){if(!el)return false;var r=el.getBoundingClientRect();var st=getComputedStyle(el);return r.width>0&&r.height>0&&st.display!=='none'&&st.visibility!=='hidden';}";
+        private const string FireJs = @"function __fire(el){var r=el.getBoundingClientRect();var cx=r.left+r.width/2,cy=r.top+r.height/2;var o={bubbles:true,cancelable:true,clientX:cx,clientY:cy,button:0};el.dispatchEvent(new PointerEvent('pointerdown',o));el.dispatchEvent(new MouseEvent('mousedown',o));el.dispatchEvent(new PointerEvent('pointerup',o));el.dispatchEvent(new MouseEvent('mouseup',o));el.dispatchEvent(new MouseEvent('click',o));}";
+
+        private static string RailClickScript(string label)
+        {
+            string esc = label.Replace("\\", "\\\\").Replace("'", "\\'");
+            return "(function(){" + LabJs + VisJs + FireJs
+                + "var all=document.querySelectorAll('div');var dock=null;"
+                + "for(var i=0;i<all.length;i++){var cn=all[i].className;"
+                + "if(typeof cn==='string'&&cn.indexOf('start-0')>=0&&cn.indexOf('bottom-0')>=0&&cn.indexOf('z-[')>=0){dock=all[i];break;}}"
+                + "var scope=dock?dock.querySelectorAll('a,button,div,[role=\"button\"]'):document.querySelectorAll('a,button,div,[role=\"button\"]');"
+                + "var pick=null,firstDiv=null;"
+                + "for(var j=0;j<scope.length;j++){var el=scope[j];var lt=__lab(el);"
+                + "if(lt!=='" + esc + "'&&lt.indexOf('" + esc + "，')!==0&&lt.indexOf('" + esc + ",')!==0)continue;"
+                + "if(el.tagName==='A'){pick=el;break;}"
+                + "if(!firstDiv)firstDiv=el;}"
+                + "var el2=pick||firstDiv;if(!el2)return 'none';"
+                + "if(el2.tagName==='A'){el2.click();}else{__fire(el2);}"
+                + "return 'clicked';})()";
+        }
+
+        private async void SectionButton_Click(object sender, EventArgs e)
+        {
+            CloseAllPanels();
+            var btn = sender as NavRowButton;
+            if (btn == null) return;
+            string label = btn.Tag as string ?? btn.Label;
+            if (label == "搜索")
+            {
+                SearchBox_Click(sender, e);
+                return;
+            }
+            string r = await ExecPageScript(RailClickScript(label));
+            if (r == "clicked")
+            {
+                await Task.Delay(600);
+                ApplyPageTheme();
+            }
+        }
+
+        private const string HistoryProbeScript = "(function(){" + LabJs + VisJs
+            + "var rows=document.querySelectorAll('[class*=\"group/nav-row\"]');"
+            + "for(var i=0;i<rows.length;i++){if(__vis(rows[i]))return 'open';}"
+            + "var bs=document.querySelectorAll('button');"
+            + "for(var j=0;j<bs.length;j++){if(__vis(bs[j])&&__lab(bs[j])==='新旁聊')return 'open';}"
+            + "return 'closed';})()";
+
+        private const string HistoryOpenScript = "(function(){" + LabJs + VisJs + FireJs
+            + "var els=document.querySelectorAll('button,[role=\"button\"],a');"
+            + "for(var i=0;i<els.length;i++){if(__vis(els[i])&&__lab(els[i]).indexOf('打开聊天和旁聊')>=0){__fire(els[i]);return 'opened';}}"
+            + "return 'none';})()";
+
+        // The chat panel's header button ignores synthetic JS clicks
+        // (verified live: only trusted input toggles the panel), so
+        // panel open/close goes through CDP Input.dispatchMouseEvent,
+        // which produces trusted events. The JS toggle stays as a
+        // fallback when CDP is unavailable.
+        private const string HeaderRectScript = "(function(){" + LabJs + VisJs
+            + "var els=document.querySelectorAll('button,[role=\"button\"],a');"
+            + "for(var i=0;i<els.length;i++){if(__vis(els[i])&&__lab(els[i]).indexOf('打开聊天和旁聊')>=0){"
+            + "var r=els[i].getBoundingClientRect();"
+            + "return JSON.stringify({x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)});}}"
+            + "return '';})()";
+
+        private async Task<bool> ToggleChatPanelCdpAsync()
+        {
+            var wv = _webView;
+            if (wv == null || wv.CoreWebView2 == null) return false;
+            string rect = await ExecPageScript(HeaderRectScript);
+            if (string.IsNullOrEmpty(rect)) return false;
+            double x, y;
+            try
+            {
+                using (JsonDocument doc = JsonDocument.Parse(rect))
+                {
+                    x = doc.RootElement.GetProperty("x").GetDouble();
+                    y = doc.RootElement.GetProperty("y").GetDouble();
+                }
+            }
+            catch { return false; }
+            try
+            {
+                string press = "{\"type\":\"mousePressed\",\"x\":" + x.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
+                    + ",\"y\":" + y.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
+                    + ",\"button\":\"left\",\"clickCount\":1}";
+                string release = press.Replace("mousePressed", "mouseReleased");
+                await wv.CoreWebView2.CallDevToolsProtocolMethodAsync(
+                    "Input.dispatchMouseEvent", press);
+                await Task.Delay(60);
+                await wv.CoreWebView2.CallDevToolsProtocolMethodAsync(
+                    "Input.dispatchMouseEvent", release);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private async Task<string> ToggleChatPanelAsync()
+        {
+            if (await ToggleChatPanelCdpAsync()) return "opened";
+            return await ExecPageScript(HistoryOpenScript);
+        }
+
+        private const string HistoryExtractScript = "(function(){" + VisJs
+            + "var rows=document.querySelectorAll('[class*=\"group/nav-row\"]');var out=[];"
+            + "for(var i=0;i<rows.length;i++){if(!__vis(rows[i]))continue;"
+            + "var inner=rows[i].querySelector('[class*=\"min-w-0\"]');"
+            + "var t=inner?(inner.textContent||'').replace(/\\s+/g,' ').trim():'';"
+            + "if(!t){t=(rows[i].textContent||'').replace(/\\s+/g,' ').trim().replace(/(\\d+\\s*(m|h|d|w|min)|刚刚)$/,'').trim();}"
+            + "if(t.length>4&&t.slice(-4)==='未读更新')t=t.slice(0,-4);"
+            + "if(t&&out.indexOf(t)<0)out.push(t);}"
+            + "return JSON.stringify(out);})()";
+
+        private static string HistoryClickScript(string title)
+        {
+            string lit = JsonSerializer.Serialize(title);
+            return "(function(){" + VisJs + FireJs
+                + "var want=" + lit + ";"
+                + "if(want.length>4&&want.slice(-4)==='未读更新')want=want.slice(0,-4);"
+                + "var rows=document.querySelectorAll('[class*=\"group/nav-row\"]');"
+                + "for(var i=0;i<rows.length;i++){if(!__vis(rows[i]))continue;"
+                + "var inner=rows[i].querySelector('[class*=\"min-w-0\"]');"
+                + "var t=inner?(inner.textContent||'').replace(/\\s+/g,' ').trim():'';"
+                + "if(t.length>4&&t.slice(-4)==='未读更新')t=t.slice(0,-4);"
+                + "if(t===want){__fire(rows[i]);return 'clicked';}}"
+                + "return 'none';})()";
+        }
+
+        private async void QueueInitialHistory()
+        {
+            await Task.Delay(2200);
+            RefreshHistoryAsync();
+        }
+
+        private async void DelayedHistoryRefresh()
+        {
+            await Task.Delay(1600);
+            RefreshHistoryAsync();
+        }
+
+        private void SetHistoryFallback()
+        {
+            _historyFallback = true;
+            _sidebar.SetHistory(null, true);
+        }
+
+        // Read the conversation list out of the page's chat panel. If the
+        // panel is closed we open it, read, and close it again; if the
+        // user already has it open we only read. Any failure degrades to
+        // the single "全部对话" fallback row — titles are never invented.
+        private async void RefreshHistoryAsync()
+        {
+            if (_historyBusy)
+            {
+                _historyPending = true;
+                return;
+            }
+            var wv = _webView;
+            if (wv == null || wv.CoreWebView2 == null) return;
+            _historyBusy = true;
+            try
+            {
+                bool opened = false;
+                string probe = await ExecPageScript(HistoryProbeScript);
+                if (probe != "open")
+                {
+                    string o = await ToggleChatPanelAsync();
+                    if (o != "opened")
+                    {
+                        SetHistoryFallback();
+                        return;
+                    }
+                    opened = true;
+                    await Task.Delay(1200);
+                }
+                string json = await ExecPageScript(HistoryExtractScript);
+                List<string> titles = null;
+                if (!string.IsNullOrEmpty(json))
+                {
+                    try { titles = JsonSerializer.Deserialize<List<string>>(json); }
+                    catch { titles = null; }
+                }
+                if (titles != null && titles.Count > 0)
+                {
+                    _historyFallback = false;
+                    _sidebar.SetHistory(titles, false);
+                }
+                else
+                {
+                    SetHistoryFallback();
+                }
+                if (opened || !_historyInitialCloseDone)
+                {
+                    await ToggleChatPanelAsync(); // toggle closed
+                    await Task.Delay(500);
+                    string still = await ExecPageScript(HistoryProbeScript);
+                    if (still == "open")
+                    {
+                        await ToggleChatPanelAsync();
+                    }
+                }
+            }
+            catch
+            {
+                SetHistoryFallback();
+            }
+            finally
+            {
+                _historyInitialCloseDone = true;
+                _historyBusy = false;
+                if (_historyPending)
+                {
+                    _historyPending = false;
+                    RefreshHistoryAsync();
+                }
+            }
+        }
+
+        private async void HistoryItem_Click(string title)
+        {
+            CloseAllPanels();
+            if (_historyFallback)
+            {
+                // Just open the page's own panel and leave it open.
+                await ToggleChatPanelAsync();
+                return;
+            }
+            string probe = await ExecPageScript(HistoryProbeScript);
+            if (probe != "open")
+            {
+                string o = await ToggleChatPanelAsync();
+                if (o != "opened") return;
+                await Task.Delay(1100);
+            }
+            string r = await ExecPageScript(HistoryClickScript(title));
+            if (r == "clicked")
+            {
+                await Task.Delay(700);
+                ApplyPageTheme();
+            }
+        }
+
         // ---------------- popovers (account + appearance) ----------------
 
         private void UpdateAccountButton()
@@ -581,6 +915,73 @@ namespace MuseClient
                 return;
             }
             OpenAccountPanel();
+        }
+
+        private void AccountRow_Click(object sender, EventArgs e)
+        {
+            if (_switching || _config == null) return;
+            if (_accountOpen)
+            {
+                CloseAccountPanel();
+                return;
+            }
+            if (DateTime.UtcNow < _accountRowSuppressUntil)
+            {
+                _accountRowSuppressUntil = DateTime.MinValue;
+                return;
+            }
+            OpenAccountPanelAtRow();
+        }
+
+        // Same account popover as the chip's, but anchored at the top
+        // group's account row and opening downward from it.
+        private void OpenAccountPanelAtRow()
+        {
+            CloseThemePanel();
+            if (_accountPanel != null)
+            {
+                try { _accountPanel.Dispose(); } catch { }
+                _accountPanel = null;
+            }
+
+            var form = CreatePanel(BuildAccountRows(), LS(240));
+            form.FormClosed += (s, ev) =>
+            {
+                _accountOpen = false;
+            };
+            form.Deactivate += (s, ev) =>
+            {
+                try
+                {
+                    Rectangle r = _sidebar.AccountRow.RectangleToScreen(
+                        _sidebar.AccountRow.ClientRectangle);
+                    if (r.Contains(Cursor.Position))
+                    {
+                        _accountRowSuppressUntil = DateTime.UtcNow.AddMilliseconds(400);
+                    }
+                }
+                catch
+                {
+                }
+                CloseAccountPanel();
+            };
+
+            Rectangle wa = Screen.FromControl(this).WorkingArea;
+            Point rowOrigin = _sidebar.AccountRow.PointToScreen(new Point(0, 0));
+            int x = rowOrigin.X - LS(2);
+            if (x + form.Width > wa.Right - 4) x = wa.Right - form.Width - 4;
+            if (x < wa.Left + 4) x = wa.Left + 4;
+            int y = rowOrigin.Y + _sidebar.AccountRow.Height + LS(6);
+            if (y + form.Height > wa.Bottom - 4)
+            {
+                y = Math.Max(wa.Top + 4, rowOrigin.Y - form.Height - LS(6));
+            }
+            form.Location = new Point(x, y);
+
+            _panelShownAt = DateTime.UtcNow;
+            _accountPanel = form;
+            _accountOpen = true;
+            form.Show(this);
         }
 
         private void AppearanceButton_Click(object sender, EventArgs e)
@@ -678,7 +1079,7 @@ namespace MuseClient
                 _accountPanel = null;
             }
 
-            var form = CreatePanel(BuildAccountRows(), 240);
+            var form = CreatePanel(BuildAccountRows(), LS(240));
             form.FormClosed += (s, ev) =>
             {
                 _accountOpen = false;
@@ -704,15 +1105,15 @@ namespace MuseClient
             // sidebar card, aligned with the card's left edge.
             Rectangle wa = Screen.FromControl(this).WorkingArea;
             Point formOrigin = PointToScreen(new Point(0, 0));
-            int x = formOrigin.X + 15;
+            int x = formOrigin.X + LS(15);
             if (x + form.Width > wa.Right - 4) x = wa.Right - form.Width - 4;
             if (x < wa.Left + 4) x = wa.Left + 4;
             int chipTop = Chip.PointToScreen(new Point(0, 0)).Y;
-            int y = chipTop - form.Height - 6;
+            int y = chipTop - form.Height - LS(6);
             if (y < wa.Top + 4)
             {
                 int chipBottom = Chip.PointToScreen(new Point(0, Chip.Height)).Y;
-                y = Math.Min(wa.Bottom - form.Height - 4, chipBottom + 6);
+                y = Math.Min(wa.Bottom - form.Height - 4, chipBottom + LS(6));
             }
             form.Location = new Point(x, y);
 
@@ -732,7 +1133,7 @@ namespace MuseClient
                 _themePanel = null;
             }
 
-            var form = CreatePanel(BuildThemeRows(), 240);
+            var form = CreatePanel(BuildThemeRows(), LS(240));
             form.FormClosed += (s, ev) =>
             {
                 _themeOpen = false;
@@ -758,15 +1159,15 @@ namespace MuseClient
             // window is too short. Aligned with the card's left edge.
             Rectangle wa = Screen.FromControl(this).WorkingArea;
             Point formOrigin = PointToScreen(new Point(0, 0));
-            int x = formOrigin.X + 15;
+            int x = formOrigin.X + LS(15);
             if (x + form.Width > wa.Right - 4) x = wa.Right - form.Width - 4;
             if (x < wa.Left + 4) x = wa.Left + 4;
             int btnBottom = AppearanceBtn.PointToScreen(new Point(0, AppearanceBtn.Height)).Y;
-            int y = btnBottom + 6;
+            int y = btnBottom + LS(6);
             if (y + form.Height > wa.Bottom - 4)
             {
                 int btnTop = AppearanceBtn.PointToScreen(new Point(0, 0)).Y;
-                y = Math.Max(wa.Top + 4, btnTop - form.Height - 6);
+                y = Math.Max(wa.Top + 4, btnTop - form.Height - LS(6));
             }
             form.Location = new Point(x, y);
 
@@ -851,7 +1252,15 @@ namespace MuseClient
                 CoreWebView2Environment env =
                     await CoreWebView2Environment.CreateAsync(null, entry.folder, null);
                 await wv.EnsureCoreWebView2Async(env);
-                wv.CoreWebView2.NavigationCompleted += (snd, ev) => ApplyPageTheme();
+                wv.CoreWebView2.NavigationCompleted += (snd, ev) =>
+                {
+                    ApplyPageTheme();
+                    if (_historyLoadedIndex != _currentIndex)
+                    {
+                        _historyLoadedIndex = _currentIndex;
+                        QueueInitialHistory();
+                    }
+                };
                 _webHost.Controls.Add(wv);
                 _webView = wv;
                 _currentIndex = index;
@@ -1057,6 +1466,7 @@ namespace MuseClient
         public Color PopoverBorder;   // Color.Empty = no drawn border
         public Color Hover;
         public Color Pressed;
+        public Color NavPill;         // persistent pill behind the highlighted nav row (v1.4.1)
         public Color Accent;          // checks + (theme C) current-row tint
         public bool TintCurrent;      // tint the current row with Accent
         public Color CaptionHover;
@@ -1083,6 +1493,7 @@ namespace MuseClient
             Hover = Color.FromArgb(236, 236, 241),
             Pressed = Color.FromArgb(224, 224, 230),
             Accent = Color.FromArgb(31, 35, 40),
+            NavPill = Color.FromArgb(236, 233, 253),
             TintCurrent = false,
             CaptionHover = Color.FromArgb(242, 242, 242),
             CaptionPressed = Color.FromArgb(235, 235, 235)
@@ -1106,6 +1517,7 @@ namespace MuseClient
             Hover = Color.FromArgb(46, 47, 56),
             Pressed = Color.FromArgb(56, 58, 68),
             Accent = Color.FromArgb(242, 242, 243),
+            NavPill = Color.FromArgb(64, 56, 110),
             TintCurrent = false,
             CaptionHover = Color.FromArgb(46, 47, 54),
             CaptionPressed = Color.FromArgb(58, 59, 68)
@@ -1129,6 +1541,7 @@ namespace MuseClient
             Hover = Color.FromArgb(225, 234, 246),
             Pressed = Color.FromArgb(210, 224, 242),
             Accent = Color.FromArgb(47, 124, 246),
+            NavPill = Color.FromArgb(214, 228, 248),
             TintCurrent = true,
             CaptionHover = Color.FromArgb(225, 234, 246),
             CaptionPressed = Color.FromArgb(210, 224, 242)
@@ -1275,6 +1688,10 @@ namespace MuseClient
 
     internal static class UiArt
     {
+        // Logical->physical scale for non-control layout constants
+        // (popover row heights), set by MainForm from its DeviceDpi.
+        public static float Scale = 1f;
+
         public static Color Blend(Color c, Color to, double t)
         {
             return Color.FromArgb(
@@ -1408,11 +1825,18 @@ namespace MuseClient
     internal sealed class SidebarPanel : Panel
     {
         private ThemeDef _theme = Themes.A;
-        private readonly Font _wordmarkFont = new Font("Microsoft YaHei UI", 15F, FontStyle.Bold);
+        private readonly Font _wordmarkFont = new Font("Microsoft YaHei UI", 19.5F, FontStyle.Bold);
+        private readonly Font _groupFont = new Font("Microsoft YaHei UI", 10F);
+        private float _scale = 1f;
+        private Rectangle _funcLabelRect = Rectangle.Empty;
 
         public readonly SearchBoxControl Search;
         public readonly NavRowButton NewChat;
+        public readonly NavRowButton SearchNav;
+        public readonly NavRowButton AccountRow;
+        public readonly List<NavRowButton> Sections = new List<NavRowButton>();
         public readonly AppearanceButton Appearance;
+        public readonly HistoryListControl History;
         public readonly AccountChip Chip;
 
         // Card geometry inside the panel (panel coords). The panel is a
@@ -1422,17 +1846,57 @@ namespace MuseClient
             get { return new Rectangle(9, 6, Math.Max(0, Width - 18), Math.Max(0, Height - 12)); }
         }
 
+        // Page sections mirrored from the web app's dock, in dock order.
+        // The 功能 group: page sections under the mockup's top group
+        // (search lives in the top group as 搜索对话, so it is not
+        // repeated here).
+        internal static readonly string[] SectionLabels =
+            { "聊天", "动态", "点子", "目标", "资源库", "设置" };
+        private static readonly NavGlyph[] SectionGlyphs =
+            { NavGlyph.Chat, NavGlyph.Feed, NavGlyph.Idea,
+              NavGlyph.Goal, NavGlyph.Library, NavGlyph.Settings };
+
         public SidebarPanel()
         {
             DoubleBuffered = true;
             BackColor = Themes.A.PageBg;
             Search = new SearchBoxControl();
-            NewChat = new NavRowButton { Label = "新建对话" };
+            NewChat = new NavRowButton
+            {
+                Label = "新建对话",
+                Glyph = NavGlyph.NewChat,
+                Highlight = true
+            };
+            SearchNav = new NavRowButton
+            {
+                Label = "搜索对话",
+                Glyph = NavGlyph.Search
+            };
+            AccountRow = new NavRowButton
+            {
+                Label = "账号",
+                Glyph = NavGlyph.Account
+            };
+            for (int i = 0; i < SectionLabels.Length; i++)
+            {
+                var row = new NavRowButton
+                {
+                    Label = SectionLabels[i],
+                    Glyph = SectionGlyphs[i],
+                    Tag = SectionLabels[i]
+                };
+                Sections.Add(row);
+                Controls.Add(row);
+            }
             Appearance = new AppearanceButton();
+            History = new HistoryListControl();
             Chip = new AccountChip();
             Controls.Add(Search);
             Controls.Add(NewChat);
+            Controls.Add(SearchNav);
+            Controls.Add(AccountRow);
             Controls.Add(Appearance);
+            Controls.Add(History);
             Controls.Add(Chip);
             LayoutChildren();
         }
@@ -1448,8 +1912,31 @@ namespace MuseClient
                 BackColor = _theme.PageBg;
                 Search.Theme = _theme;
                 NewChat.Theme = _theme;
+                SearchNav.Theme = _theme;
+                AccountRow.Theme = _theme;
+                foreach (NavRowButton s in Sections) s.Theme = _theme;
                 Appearance.Theme = _theme;
+                History.Theme = _theme;
                 Chip.Theme = _theme;
+                Invalidate();
+            }
+        }
+
+        // Logical->physical using the layout scale MainForm feeds from
+        // its DeviceDpi; all geometry below is authored in logical px.
+        private int L(double v) { return (int)Math.Round(v * _scale); }
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public float LayoutScale
+        {
+            get { return _scale; }
+            set
+            {
+                float v = value <= 0 ? 1f : value;
+                if (Math.Abs(v - _scale) < 0.001f) return;
+                _scale = v;
+                LayoutChildren();
                 Invalidate();
             }
         }
@@ -1457,10 +1944,52 @@ namespace MuseClient
         private void LayoutChildren()
         {
             Rectangle card = CardRect;
-            Search.SetBounds(card.X + 14, card.Y + 58, Math.Max(0, card.Width - 28), 34);
-            NewChat.SetBounds(card.X + 10, card.Y + 104, Math.Max(0, card.Width - 20), 36);
-            Appearance.SetBounds(card.X + 10, card.Y + 144, Math.Max(0, card.Width - 20), 36);
-            Chip.SetBounds(card.X + 8, card.Bottom - 56, Math.Max(0, card.Width - 16), 48);
+            int rowX = card.X + L(12);
+            int rowW = Math.Max(0, card.Width - L(24));
+
+            // search pill under the centered logo block
+            Search.SetBounds(card.X + L(16), card.Y + L(76),
+                Math.Max(0, card.Width - L(32)), L(36));
+
+            // mockup top group: 新建对话 / 搜索对话 / 外观主题 / 账号
+            int y = card.Y + L(126);
+            NewChat.SetBounds(rowX, y, rowW, L(46)); y += L(48);
+            SearchNav.SetBounds(rowX, y, rowW, L(46)); y += L(48);
+            Appearance.SetBounds(rowX, y, rowW, L(46)); y += L(48);
+            AccountRow.SetBounds(rowX, y, rowW, L(46)); y += L(46);
+
+            // 功能 group label + section rows
+            _funcLabelRect = new Rectangle(card.X + L(16), y + L(14),
+                Math.Max(0, card.Width - L(32)), L(22));
+            y = _funcLabelRect.Bottom + L(2);
+            foreach (NavRowButton s in Sections)
+            {
+                s.SetBounds(rowX, y, rowW, L(46));
+                y += L(48);
+            }
+            int sectionsBottom = y - L(2);
+
+            // history fills what is left above the account zone
+            int histTop = sectionsBottom + L(16);
+            int histBottom = card.Bottom - L(70);
+            int histH = histBottom - histTop;
+            if (histH >= L(HistoryListControl.HeaderHeight + 16))
+            {
+                History.Visible = true;
+                History.SetBounds(rowX, histTop, rowW, histH);
+            }
+            else
+            {
+                History.Visible = false;
+                History.SetBounds(rowX, histTop, rowW, 0);
+            }
+            Chip.SetBounds(card.X + L(8), card.Bottom - L(62),
+                Math.Max(0, card.Width - L(16)), L(54));
+        }
+
+        public void SetHistory(List<string> titles, bool fallback)
+        {
+            History.SetItems(titles, fallback);
         }
 
         protected override void OnResize(EventArgs e)
@@ -1506,8 +2035,13 @@ namespace MuseClient
             }
 
             // logo mark: gradient rounded square with a white sparkle
-            var logoRect = new Rectangle(card.X + 16, card.Y + 15, 28, 28);
-            using (var path = UiArt.RoundedRect(logoRect, 8))
+            var wmSize = new Size(L(56), L(26));
+            int markSize = L(40);
+            int logoGap = L(10);
+            int logoTotal = markSize + logoGap + wmSize.Width;
+            int logoX = card.X + Math.Max(0, (card.Width - logoTotal) / 2);
+            var logoRect = new Rectangle(logoX, card.Y + L(20), markSize, markSize);
+            using (var path = UiArt.RoundedRect(logoRect, L(11)))
             using (var brush = new LinearGradientBrush(logoRect,
                 UiArt.Blend(_theme.AvatarFrom, Color.White, 0.10),
                 UiArt.Blend(_theme.AvatarTo, Color.Black, 0.04),
@@ -1519,30 +2053,41 @@ namespace MuseClient
             float ly = logoRect.Y + logoRect.Height / 2f;
             using (var brush = new SolidBrush(Color.White))
             {
+                float ro = markSize * 0.27f, ri = markSize * 0.075f;
                 var star = new[]
                 {
-                    new PointF(lx, ly - 7.5f),
-                    new PointF(lx + 2.1f, ly - 2.1f),
-                    new PointF(lx + 7.5f, ly),
-                    new PointF(lx + 2.1f, ly + 2.1f),
-                    new PointF(lx, ly + 7.5f),
-                    new PointF(lx - 2.1f, ly + 2.1f),
-                    new PointF(lx - 7.5f, ly),
-                    new PointF(lx - 2.1f, ly - 2.1f)
+                    new PointF(lx, ly - ro),
+                    new PointF(lx + ri, ly - ri),
+                    new PointF(lx + ro, ly),
+                    new PointF(lx + ri, ly + ri),
+                    new PointF(lx, ly + ro),
+                    new PointF(lx - ri, ly + ri),
+                    new PointF(lx - ro, ly),
+                    new PointF(lx - ri, ly - ri)
                 };
                 g.FillPolygon(brush, star);
             }
 
             // wordmark next to the logo
-            var wmRect = new Rectangle(card.X + 54, card.Y + 15, card.Width - 62, 28);
+            var wmRect = new Rectangle(logoRect.Right + logoGap, logoRect.Y,
+                wmSize.Width + 4, markSize);
             TextRenderer.DrawText(g, "Muse", _wordmarkFont, wmRect, _theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
 
+            // 功能 group label (positioned by LayoutChildren)
+            if (!_funcLabelRect.IsEmpty)
+            {
+                TextRenderer.DrawText(g, "功能", _groupFont, _funcLabelRect, _theme.Muted,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter
+                    | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            }
+
             // hairline above the account zone
             using (var pen = new Pen(_theme.Hairline))
             {
-                g.DrawLine(pen, card.X + 12, card.Bottom - 65, card.Right - 12, card.Bottom - 65);
+                g.DrawLine(pen, card.X + L(12), card.Bottom - L(70),
+                    card.Right - L(12), card.Bottom - L(70));
             }
         }
 
@@ -1581,7 +2126,11 @@ namespace MuseClient
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _wordmarkFont.Dispose();
+            if (disposing)
+            {
+                _wordmarkFont.Dispose();
+                _groupFont.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
@@ -1593,7 +2142,7 @@ namespace MuseClient
 
     internal sealed class SearchBoxControl : Control
     {
-        private readonly Font _font = new Font("Microsoft YaHei UI", 10F);
+        private readonly Font _font = new Font("Microsoft YaHei UI", 11F);
         private ThemeDef _theme = Themes.A;
         private bool _hover;
         private bool _pressed;
@@ -1661,7 +2210,8 @@ namespace MuseClient
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
             Color bg = _pressed ? _theme.Pressed : _theme.Hover;
-            using (var path = UiArt.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1), 9))
+            using (var path = UiArt.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1),
+                (int)Math.Round(11f * (Height / 36f))))
             using (var brush = new SolidBrush(bg))
             {
                 g.FillPath(brush, path);
@@ -1669,17 +2219,19 @@ namespace MuseClient
 
             // magnifier glyph
             float cy = Height / 2f;
-            using (var pen = new Pen(_theme.Muted, 1.5f)
+            float u = Height / 36f;
+            using (var pen = new Pen(_theme.Muted, 1.6f * u)
             {
                 StartCap = LineCap.Round,
                 EndCap = LineCap.Round
             })
             {
-                g.DrawEllipse(pen, 12, cy - 6, 11, 11);
-                g.DrawLine(pen, 21.5f, cy + 3.5f, 26, cy + 8);
+                g.DrawEllipse(pen, 13f * u, cy - 6.5f * u, 12f * u, 12f * u);
+                g.DrawLine(pen, 22.5f * u, cy + 3.8f * u, 27.5f * u, cy + 8.8f * u);
             }
 
-            var textRect = new Rectangle(34, 0, Math.Max(0, Width - 34), Height);
+            var textRect = new Rectangle((int)(37f * u), 0,
+                Math.Max(0, Width - (int)(37f * u)), Height);
             TextRenderer.DrawText(g, "搜索", _font, textRect, _theme.Muted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
@@ -1696,11 +2248,18 @@ namespace MuseClient
     // Icon + label row with the WorkBuddy pill hover. Clicking starts a
     // fresh conversation in the page (see MainForm's NewChatButton_Click).
 
+    internal enum NavGlyph
+    {
+        NewChat, Chat, Search, Feed, Idea, Goal, Library, Settings, Account
+    }
+
     internal sealed class NavRowButton : Control
     {
-        private readonly Font _font = new Font("Microsoft YaHei UI", 10.5F);
+        private readonly Font _font = new Font("Microsoft YaHei UI", 11.5F);
         private ThemeDef _theme = Themes.A;
         private string _label = "";
+        private NavGlyph _glyph = NavGlyph.NewChat;
+        private bool _highlight;
         private bool _hover;
         private bool _pressed;
 
@@ -1736,6 +2295,31 @@ namespace MuseClient
             set
             {
                 _label = value ?? "";
+                Invalidate();
+            }
+        }
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public NavGlyph Glyph
+        {
+            get { return _glyph; }
+            set
+            {
+                _glyph = value;
+                Invalidate();
+            }
+        }
+
+        // Persistent soft pill (the mockup's highlighted "new chat" row).
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public bool Highlight
+        {
+            get { return _highlight; }
+            set
+            {
+                _highlight = value;
                 Invalidate();
             }
         }
@@ -1778,46 +2362,334 @@ namespace MuseClient
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-            if (_hover || _pressed)
+            if (_hover || _pressed || _highlight)
             {
-                Color bg = _pressed ? _theme.Pressed : _theme.Hover;
-                using (var path = UiArt.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1), 8))
+                Color bg = _pressed ? _theme.Pressed
+                    : _hover ? _theme.Hover
+                    : _theme.NavPill;
+                using (var path = UiArt.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1),
+                    (int)Math.Round(13f * (Height / 46f))))
                 using (var brush = new SolidBrush(bg))
                 {
                     g.FillPath(brush, path);
                 }
             }
 
-            // glyph: chat bubble outline with a plus inside
+            // glyph: line icon at the left, drawn per kind. Painted
+            // under a scale transform so the artwork (authored for a
+            // 36px row) grows with the taller 46px row and the DPI.
             float cy = Height / 2f;
+            float u = Height / 46f;
             using (var pen = new Pen(_theme.Text, 1.4f)
             {
                 StartCap = LineCap.Round,
                 EndCap = LineCap.Round,
                 LineJoin = LineJoin.Round
             })
-            using (var path = UiArt.RoundedRect(new Rectangle(11, (int)cy - 8, 17, 14), 4))
             {
-                g.DrawPath(pen, path);
-                g.DrawLines(pen, new[]
-                {
-                    new PointF(15f, cy + 6f),
-                    new PointF(15f, cy + 10.5f),
-                    new PointF(19.5f, cy + 6f)
-                });
-                g.DrawLine(pen, 19.5f - 3.2f, cy - 1f, 19.5f + 3.2f, cy - 1f);
-                g.DrawLine(pen, 19.5f, cy - 4.2f, 19.5f, cy + 2.2f);
+                var state = g.Save();
+                g.TranslateTransform(23f * u, cy);
+                g.ScaleTransform(1.28f * u, 1.28f * u);
+                DrawGlyph(g, pen, 0f, 0f);
+                g.Restore(state);
             }
 
-            var textRect = new Rectangle(38, 0, Math.Max(0, Width - 38), Height);
+            var textRect = new Rectangle((int)(44f * u), 0,
+                Math.Max(0, Width - (int)(44f * u)), Height);
             TextRenderer.DrawText(g, _label, _font, textRect, _theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
         }
 
+        private void DrawGlyph(Graphics g, Pen pen, float cx, float cy)
+        {
+            switch (_glyph)
+            {
+                case NavGlyph.Chat:
+                    using (var path = UiArt.RoundedRect(new Rectangle((int)cx - 8, (int)cy - 7, 17, 13), 4))
+                    {
+                        g.DrawPath(pen, path);
+                    }
+                    g.DrawLines(pen, new[]
+                    {
+                        new PointF(cx - 4f, cy + 5f),
+                        new PointF(cx - 4f, cy + 9.5f),
+                        new PointF(cx + 1f, cy + 5f)
+                    });
+                    break;
+                case NavGlyph.Search:
+                    g.DrawEllipse(pen, cx - 5.5f, cy - 8.5f, 11f, 11f);
+                    g.DrawLine(pen, cx + 3.2f, cy + 0.8f, cx + 8f, cy + 5.6f);
+                    break;
+                case NavGlyph.Feed:
+                    g.DrawLines(pen, new[]
+                    {
+                        new PointF(cx - 8f, cy),
+                        new PointF(cx - 3.5f, cy),
+                        new PointF(cx - 1f, cy - 6f),
+                        new PointF(cx + 1.8f, cy + 5.5f),
+                        new PointF(cx + 4f, cy),
+                        new PointF(cx + 8f, cy)
+                    });
+                    break;
+                case NavGlyph.Idea:
+                    g.DrawEllipse(pen, cx - 5.5f, cy - 9f, 11f, 11f);
+                    g.DrawLine(pen, cx - 3f, cy + 4.5f, cx + 3f, cy + 4.5f);
+                    g.DrawLine(pen, cx - 2f, cy + 8f, cx + 2f, cy + 8f);
+                    break;
+                case NavGlyph.Goal:
+                    g.DrawEllipse(pen, cx - 8f, cy - 8f, 16f, 16f);
+                    g.DrawEllipse(pen, cx - 4f, cy - 4f, 8f, 8f);
+                    using (var brush = new SolidBrush(_theme.Text))
+                    {
+                        g.FillEllipse(brush, cx - 1.3f, cy - 1.3f, 2.6f, 2.6f);
+                    }
+                    break;
+                case NavGlyph.Library:
+                    g.DrawRectangle(pen, cx - 7f, cy - 8.5f, 14f, 17f);
+                    g.DrawLine(pen, cx - 2.5f, cy - 8.5f, cx - 2.5f, cy + 8.5f);
+                    break;
+                case NavGlyph.Settings:
+                    g.DrawEllipse(pen, cx - 3.4f, cy - 3.4f, 6.8f, 6.8f);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        double a = i * Math.PI / 3.0;
+                        float x1 = cx + (float)Math.Cos(a) * 5.6f;
+                        float y1 = cy + (float)Math.Sin(a) * 5.6f;
+                        float x2 = cx + (float)Math.Cos(a) * 8.6f;
+                        float y2 = cy + (float)Math.Sin(a) * 8.6f;
+                        g.DrawLine(pen, x1, y1, x2, y2);
+                    }
+                    break;
+                case NavGlyph.Account:
+                    g.DrawEllipse(pen, cx - 3.6f, cy - 8.8f, 7.2f, 7.2f);
+                    g.DrawArc(pen, cx - 8f, cy + 0.2f, 16f, 13f, 195, 150);
+                    break;
+                default: // NewChat: bubble with a plus
+                    using (var path = UiArt.RoundedRect(new Rectangle((int)cx - 8, (int)cy - 8, 17, 14), 4))
+                    {
+                        g.DrawPath(pen, path);
+                        g.DrawLines(pen, new[]
+                        {
+                            new PointF(cx - 4.5f, cy + 6f),
+                            new PointF(cx - 4.5f, cy + 10.5f),
+                            new PointF(cx, cy + 6f)
+                        });
+                        g.DrawLine(pen, cx - 3.2f, cy - 1f, cx + 3.2f, cy - 1f);
+                        g.DrawLine(pen, cx, cy - 4.2f, cx, cy + 2.2f);
+                    }
+                    break;
+            }
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing) _font.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+
+    // ---------------- history list (sidebar card, v1.4.1) ----------------
+    // A "历史对话" header (click = refresh) over conversation title rows
+    // read from the page's chat panel. Clicking a row asks MainForm to
+    // click the matching row inside the page. In fallback mode it shows
+    // a single "全部对话" row that opens the page's panel instead.
+
+    internal sealed class HistoryListControl : Control
+    {
+        public event Action<string> ItemClicked;
+        public event Action HeaderClicked;
+
+        public const int HeaderHeight = 30;
+        public const int RowHeight = 44;
+
+        private float S { get { return DeviceDpi / 96f; } }
+        private int HH { get { return (int)Math.Round(HeaderHeight * S); } }
+        private int RH { get { return (int)Math.Round(RowHeight * S); } }
+        public const string FallbackText = "全部对话";
+
+        private readonly Font _headerFont = new Font("Microsoft YaHei UI", 10F);
+        private readonly Font _font = new Font("Microsoft YaHei UI", 11F);
+        private ThemeDef _theme = Themes.A;
+        private readonly List<string> _items = new List<string>();
+        private bool _fallback = true;
+        private int _hover = -2;   // -1 = header, >=0 = item index
+        private int _pressed = -2;
+
+        public HistoryListControl()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+            TabStop = false;
+        }
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public ThemeDef Theme
+        {
+            get { return _theme; }
+            set
+            {
+                _theme = value ?? Themes.A;
+                Invalidate();
+            }
+        }
+
+        public void SetItems(List<string> items, bool fallback)
+        {
+            _items.Clear();
+            if (items != null) _items.AddRange(items);
+            _fallback = fallback;
+            _hover = -2;
+            _pressed = -2;
+            Invalidate();
+        }
+
+        public int VisibleRows
+        {
+            get { return Math.Max(0, (Height - HH) / RH); }
+        }
+
+        private int RowCount
+        {
+            get { return _fallback ? 1 : Math.Min(_items.Count, VisibleRows); }
+        }
+
+        private int HitAt(int y)
+        {
+            if (y < 0) return -2;
+            if (y < HH) return -1;
+            int idx = (y - HH) / RH;
+            return idx < RowCount ? idx : -2;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int h = HitAt(e.Y);
+            if (h != _hover)
+            {
+                _hover = h;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hover = -2;
+            _pressed = -2;
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left)
+            {
+                _pressed = HitAt(e.Y);
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            int hit = HitAt(e.Y);
+            int was = _pressed;
+            _pressed = -2;
+            Invalidate();
+            if (hit != was || hit == -2) return;
+            if (hit == -1)
+            {
+                var h = HeaderClicked;
+                if (h != null) h();
+            }
+            else
+            {
+                string title = _fallback ? FallbackText : _items[hit];
+                var ic = ItemClicked;
+                if (ic != null) ic(title);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            // section header
+            var hdrRect = new Rectangle((int)(4 * S), 0, Math.Max(0, Width - (int)(8 * S)), HH);
+            TextRenderer.DrawText(g, "历史对话", _headerFont, hdrRect, _theme.Muted,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter
+                | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+
+            int rows = RowCount;
+            for (int i = 0; i < rows; i++)
+            {
+                var rowRect = new Rectangle(0, HH + i * RH, Width, RH);
+                if (_hover == i || _pressed == i)
+                {
+                    Color bg = _pressed == i ? _theme.Pressed : _theme.Hover;
+                    using (var path = UiArt.RoundedRect(
+                        new Rectangle(rowRect.X, rowRect.Y + 1, rowRect.Width - 1, rowRect.Height - 2),
+                        (int)Math.Round(8 * S)))
+                    using (var brush = new SolidBrush(bg))
+                    {
+                        g.FillPath(brush, path);
+                    }
+                }
+
+                // mini chat glyph (transform-scaled artwork)
+                float cy = rowRect.Y + rowRect.Height / 2f;
+                using (var pen = new Pen(_theme.Muted, 1.3f)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                    LineJoin = LineJoin.Round
+                })
+                {
+                    var state = g.Save();
+                    g.TranslateTransform(19f * S, cy);
+                    g.ScaleTransform(1.25f * S, 1.25f * S);
+                    using (var path = UiArt.RoundedRect(new Rectangle(-7, -6, 14, 11), 3))
+                    {
+                        g.DrawPath(pen, path);
+                        g.DrawLines(pen, new[]
+                        {
+                            new PointF(-3.5f, 5f),
+                            new PointF(-3.5f, 8.5f),
+                            new PointF(0f, 5f)
+                        });
+                    }
+                    g.Restore(state);
+                }
+
+                string text = _fallback ? FallbackText : _items[i];
+                var textRect = new Rectangle((int)(38f * S), rowRect.Y,
+                    Math.Max(0, Width - (int)(44f * S)), rowRect.Height);
+                TextRenderer.DrawText(g, text, _font, textRect, _theme.Text,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter
+                    | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis
+                    | TextFormatFlags.NoPadding);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _headerFont.Dispose();
+                _font.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
@@ -1828,7 +2700,7 @@ namespace MuseClient
 
     internal sealed class AppearanceButton : Control
     {
-        private readonly Font _font = new Font("Microsoft YaHei UI", 10F);
+        private readonly Font _font = new Font("Microsoft YaHei UI", 11.5F);
         private readonly Font _fontSmall = new Font("Microsoft YaHei UI", 9F);
 
         private ThemeDef _theme = Themes.A;
@@ -1927,7 +2799,8 @@ namespace MuseClient
             if (_hover || _pressed || _menuOpen)
             {
                 Color bg = (_pressed || _menuOpen) ? _theme.Pressed : _theme.Hover;
-                using (var path = UiArt.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1), 8))
+                using (var path = UiArt.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1),
+                    (int)Math.Round(13f * (Height / 46f))))
                 using (var brush = new SolidBrush(bg))
                 {
                     g.FillPath(brush, path);
@@ -1935,24 +2808,27 @@ namespace MuseClient
             }
 
             // palette glyph: an outlined disc with four color dots
-            float cx = 20f, cy = Height / 2f;
-            using (var pen = new Pen(_theme.Text, 1.3f))
+            float u = Height / 46f;
+            float cx = 23f * u, cy = Height / 2f;
+            using (var pen = new Pen(_theme.Text, 1.4f * u))
             {
-                g.DrawEllipse(pen, cx - 8, cy - 8, 16, 16);
+                g.DrawEllipse(pen, cx - 8.5f * u, cy - 8.5f * u, 17f * u, 17f * u);
             }
             Color[] dots = { _theme.AvatarFrom, _theme.AvatarTo, _theme.Accent, _theme.Muted };
-            float[] dx = { -3.4f, 3.4f, -3.4f, 3.4f };
-            float[] dy = { -3.4f, -3.4f, 3.4f, 3.4f };
+            float[] dx = { -3.6f, 3.6f, -3.6f, 3.6f };
+            float[] dy = { -3.6f, -3.6f, 3.6f, 3.6f };
             for (int i = 0; i < 4; i++)
             {
                 using (var brush = new SolidBrush(dots[i]))
                 {
-                    g.FillEllipse(brush, cx + dx[i] - 1.8f, cy + dy[i] - 1.8f, 3.6f, 3.6f);
+                    g.FillEllipse(brush, cx + dx[i] * u - 1.9f * u, cy + dy[i] * u - 1.9f * u,
+                        3.8f * u, 3.8f * u);
                 }
             }
 
-            var textRect = new Rectangle(38, 0, Math.Max(0, Width - 38), Height);
-            TextRenderer.DrawText(g, "外观", _font, textRect, _theme.Text,
+            var textRect = new Rectangle((int)(44f * u), 0,
+                Math.Max(0, Width - (int)(44f * u)), Height);
+            TextRenderer.DrawText(g, "外观主题", _font, textRect, _theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
 
@@ -1979,7 +2855,7 @@ namespace MuseClient
 
     internal sealed class AccountChip : Control
     {
-        private readonly Font _nameFont = new Font("Microsoft YaHei UI", 10.5F);
+        private readonly Font _nameFont = new Font("Microsoft YaHei UI", 11.5F);
 
         private ThemeDef _theme = Themes.A;
         private string _accountName = "";
@@ -2084,19 +2960,23 @@ namespace MuseClient
             if (Enabled && (_hover || _pressed || _menuOpen))
             {
                 Color bg = (_pressed || _menuOpen) ? _theme.Pressed : _theme.Hover;
-                using (var path = UiArt.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1), 10))
+                using (var path = UiArt.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1),
+                    (int)Math.Round(11f * (Height / 54f))))
                 using (var brush = new SolidBrush(bg))
                 {
                     g.FillPath(brush, path);
                 }
             }
 
-            var avatarRect = new Rectangle(10, (Height - 28) / 2, 28, 28);
+            float u = Height / 54f;
+            int av = (int)Math.Round(34f * u);
+            var avatarRect = new Rectangle((int)(10f * u), (Height - av) / 2, av, av);
             UiArt.PaintAvatar(g, avatarRect, _accountName, !Enabled,
                 _theme.AvatarFrom, _theme.AvatarTo);
 
             Color nameColor = Enabled ? _theme.Text : _theme.Muted;
-            var textRect = new Rectangle(48, 0, Math.Max(0, Width - 48 - 30), Height);
+            var textRect = new Rectangle((int)(54f * u), 0,
+                Math.Max(0, Width - (int)(54f * u) - (int)(30f * u)), Height);
             TextRenderer.DrawText(g, _accountName, _nameFont, textRect, nameColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding
@@ -2394,11 +3274,13 @@ namespace MuseClient
         {
             get
             {
-                if (Kind == PanelRowKind.Account) return 40;
-                if (Kind == PanelRowKind.Theme) return 38;
-                if (Kind == PanelRowKind.Action) return 34;
-                if (Kind == PanelRowKind.Footer) return 30;
-                return 9; // separator
+                int h;
+                if (Kind == PanelRowKind.Account) h = 40;
+                else if (Kind == PanelRowKind.Theme) h = 38;
+                else if (Kind == PanelRowKind.Action) h = 34;
+                else if (Kind == PanelRowKind.Footer) h = 30;
+                else h = 9; // separator
+                return (int)Math.Round(h * UiArt.Scale);
             }
         }
     }
@@ -2461,7 +3343,7 @@ namespace MuseClient
 
         public int RequiredHeight;
 
-        private readonly Font _font = new Font("Microsoft YaHei UI", 10F);
+        private readonly Font _font = new Font("Microsoft YaHei UI", 11F);
         private readonly Font _fontBold = new Font("Microsoft YaHei UI", 10F, FontStyle.Bold);
         private readonly Font _fontSmall = new Font("Microsoft YaHei UI", 8.5F);
 
