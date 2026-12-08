@@ -26,19 +26,23 @@ namespace MuseClient
         // The list (and the UI theme) is stored in
         // %LOCALAPPDATA%\Muse\accounts.json.
 
-        // Layout (v1.3.0, "plan D"): a full-height left sidebar carries the
-        // Muse wordmark at the top, an appearance (theme) button under it,
-        // and the account chip pinned to the bottom; the account popover
-        // opens upward from the chip. The right side has a slim title strip
-        // (drag area + caption buttons) above the WebView2. Plans A/B/C from
-        // the design review became three switchable shell themes; a theme
-        // recolors ONLY our shell (sidebar, strip, popovers), never the page.
+        // Layout (v1.4.0, WorkBuddy-style): the window's client area is the
+        // theme's page background; the sidebar is a FLOATING CARD on it
+        // (margins on all sides, ~15px radius, soft shadow) carrying the
+        // Muse logo + wordmark, a search box, nav rows (new chat,
+        // appearance) and the account chip pinned to the card's bottom;
+        // both popovers open upward/side from their rows. The right side
+        // has a slim title strip (drag area + caption buttons) that merges
+        // into the background above the WebView2. Plans A/B/C from the
+        // design review are three switchable shell themes; theme B also
+        // darkens the page, A/C blend the page background via injected CSS
+        // (see ApplyPageTheme).
 
         // Custom chrome (borderless window, integrated title strip) follows
         // the Windows 11 Fluent title-bar model: 46px-wide caption buttons
         // with 10px glyphs, close hover #E81123, system-handled 8px radius.
         private const bool UseCustomChrome = true;
-        private const int SidebarWidth = 152;
+        private const int SidebarPanelWidth = 238;
         private const int StripHeight = 38;
 
         private sealed class AccountEntry
@@ -96,7 +100,7 @@ namespace MuseClient
                 catch
                 {
                 }
-                return "1.3.1";
+                return "1.4.0";
             }
         }
 
@@ -122,6 +126,8 @@ namespace MuseClient
 
         private AccountChip Chip { get { return _sidebar.Chip; } }
         private AppearanceButton AppearanceBtn { get { return _sidebar.Appearance; } }
+        private NavRowButton NewChatBtn { get { return _sidebar.NewChat; } }
+        private SearchBoxControl SearchBoxCtl { get { return _sidebar.Search; } }
 
         public MainForm()
         {
@@ -141,14 +147,13 @@ namespace MuseClient
                 Icon = new Icon(iconPath);
             }
 
-            // Left sidebar: wordmark, appearance button, account chip.
-            _sidebar = new SidebarPanel
-            {
-                Dock = DockStyle.Left,
-                Width = SidebarWidth
-            };
+            // Floating sidebar card: wordmark, search, nav rows, account
+            // chip. Positioned by LayoutShell (not docked).
+            _sidebar = new SidebarPanel { Width = SidebarPanelWidth };
             Chip.Click += AccountChip_Click;
             AppearanceBtn.Click += AppearanceButton_Click;
+            NewChatBtn.Click += NewChatButton_Click;
+            SearchBoxCtl.Click += SearchBox_Click;
 
             // Right side: slim title strip over the web host. The web host
             // keeps a resize rim (right/bottom) while not maximized.
@@ -170,12 +175,18 @@ namespace MuseClient
                 _webHost.MouseMove += WebHost_MouseMove;
             }
 
-            _rightPanel = new Panel { Dock = DockStyle.Fill };
+            _rightPanel = new Panel();
             _rightPanel.Controls.Add(_webHost);
             _rightPanel.Controls.Add(_titleStrip);
 
             Controls.Add(_rightPanel);
             Controls.Add(_sidebar);
+            LayoutShell();
+
+            // The form's own background shows in the gaps around the card;
+            // dragging there moves the window, edges resize it.
+            MouseDown += ShellBack_MouseDown;
+            MouseMove += ShellBack_MouseMove;
 
             LoadConfig();
             ApplyTheme(_config.theme, false);
@@ -224,6 +235,7 @@ namespace MuseClient
         {
             base.OnResize(e);
             CloseAllPanels();
+            LayoutShell();
             if (!UseCustomChrome || _webHost == null) return;
             bool max = WindowState == FormWindowState.Maximized;
             _webHost.Padding = max ? Padding.Empty : new Padding(0, 0, 4, 4);
@@ -289,6 +301,48 @@ namespace MuseClient
             }
             Point fp = PointToClient(_webHost.PointToScreen(e.Location));
             _webHost.Cursor = NativeWindow.CursorForHit(NativeWindow.EdgeHit(this, fp));
+        }
+
+        // Floating-card layout: the sidebar card floats on the form's
+        // background with margins on all sides; the right panel (title
+        // strip + web host) fills the remaining space edge to edge.
+        private void LayoutShell()
+        {
+            if (_sidebar == null || _rightPanel == null) return;
+            _sidebar.SetBounds(6, 6, SidebarPanelWidth,
+                Math.Max(220, ClientSize.Height - 12));
+            int rx = 6 + SidebarPanelWidth + 4;
+            _rightPanel.SetBounds(rx, 0,
+                Math.Max(120, ClientSize.Width - rx), ClientSize.Height);
+        }
+
+        private void ShellBack_MouseDown(object sender, MouseEventArgs e)
+        {
+            if (!UseCustomChrome || e.Button != MouseButtons.Left) return;
+            if (WindowState != FormWindowState.Maximized)
+            {
+                int ht = NativeWindow.EdgeHit(this, e.Location);
+                if (ht != 0)
+                {
+                    NativeWindow.BeginDrag(this, ht);
+                    return;
+                }
+            }
+            if (e.Clicks == 2)
+            {
+                WindowState = WindowState == FormWindowState.Maximized
+                    ? FormWindowState.Normal
+                    : FormWindowState.Maximized;
+                return;
+            }
+            if (WindowState == FormWindowState.Maximized) return;
+            NativeWindow.BeginDrag(this, NativeWindow.HTCAPTION);
+        }
+
+        private void ShellBack_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (!UseCustomChrome) return;
+            Cursor = NativeWindow.CursorForHit(NativeWindow.EdgeHit(this, e.Location));
         }
 
         // ---------------- config ----------------
@@ -358,25 +412,33 @@ namespace MuseClient
             _theme = Themes.Get(_themeId);
             if (_config != null) _config.theme = _themeId;
 
-            BackColor = _theme.SidebarBg;
+            BackColor = _theme.PageBg;
             _sidebar.Theme = _theme;
             AppearanceBtn.ThemeName = _theme.DisplayName;
             _titleStrip.Theme = _theme;
-            _webHost.BackColor = _theme.StripBg;
+            _webHost.BackColor = _theme.PageBg;
             if (save) SaveConfig();
             Invalidate(true);
             ApplyPageTheme();
         }
 
-        // ---------------- web page theme (dark reaches the page) ----------------
-        // Theme B also darkens the muse.ai page itself via an injected
-        // <style id="muse-theme-style">; A and C remove it again. CSS only —
-        // page interaction is untouched. Re-applied on NavigationCompleted
-        // and whenever the theme changes.
+        // ---------------- web page theme (the shell reaches the page) ----------------
+        // An injected <style id="muse-theme-style"> blends the muse.ai page
+        // with the shell: theme B darkens it (hand-tuned palette), themes
+        // A/C tint its background to the shell's page color and float the
+        // composer card. CSS only (plus a class-tagging pass for the
+        // composer card) — page interaction is untouched. Re-applied on
+        // NavigationCompleted and whenever the theme changes.
 
         private const string DarkPageScript = @"(function(){var id='muse-theme-style';var old=document.getElementById(id);if(old)old.remove();var s=document.createElement('style');s.id=id;s.textContent=':root{color-scheme:dark !important}html,body{background-color:#17181c !important}body{color:#ececf1 !important}div,section,article,aside,header,footer,main,nav,form,fieldset,ul,ol,li,table,thead,tbody,tr,td,th,figure,figcaption,details,summary,[role=""dialog""],[role=""menu""],[role=""tooltip""],[role=""listbox""],[role=""option""]{background-color:#1e1f24 !important}span,p,a,li,td,th,label,strong,em,small,time,h1,h2,h3,h4,h5,h6,div,section,article{color:#ececf1 !important}a{color:#a8c0ff !important}button,input,textarea,select,[role=""button""]{background-color:#26272e !important;color:#ececf1 !important;border-color:#3a3b44 !important}input::placeholder,textarea::placeholder{color:#8a8f98 !important}pre,code{background-color:#26272e !important;color:#e6e6eb !important}svg{color:#c9cad1 !important}*{border-color:#3a3b44 !important;box-shadow:none !important}::selection{background-color:#3d5a99 !important;color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#3f4048 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}';(document.head||document.documentElement).appendChild(s);})();";
 
         private const string RemovePageStyleScript = @"(function(){var e=document.getElementById('muse-theme-style');if(e)e.remove();})();";
+
+        // Light blend for themes A/C: page background takes the shell's
+        // page color (__BG__), scrollbars soften, and the composer (the
+        // editable box near the bottom) gets its card container tagged so
+        // the stylesheet can float it with rounded corners + soft shadow.
+        private const string LightPageScript = @"(function(){var id='muse-theme-style';var old=document.getElementById(id);if(old)old.remove();var s=document.createElement('style');s.id=id;s.textContent='html,body{background-color:__BG__ !important}body>div:first-of-type,main{background-color:__BG__ !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#c9c9cf !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}.muse-composer-card{border-radius:20px !important;box-shadow:0 10px 30px rgba(25,25,50,.10),0 2px 6px rgba(25,25,50,.05) !important}';(document.head||document.documentElement).appendChild(s);try{var eds=document.querySelectorAll('textarea,[contenteditable=""true""]');for(var i=0;i<eds.length;i++){var ed=eds[i];var r=ed.getBoundingClientRect();if(r.width<200||r.bottom<window.innerHeight*0.55)continue;var n=ed;for(var k=0;k<7;k++){n=n.parentElement;if(!n)break;var nr=n.getBoundingClientRect();var cs=getComputedStyle(n);if(nr.width>280&&(parseFloat(cs.borderTopLeftRadius)>4||cs.boxShadow!=='none'||(cs.borderTopStyle!=='none'&&parseFloat(cs.borderTopWidth)>0))){n.classList.add('muse-composer-card');break;}}break;}}catch(e){}})();";
 
         private async void ApplyPageTheme()
         {
@@ -388,14 +450,106 @@ namespace MuseClient
                 {
                     await wv.CoreWebView2.ExecuteScriptAsync(DarkPageScript);
                 }
+                else if (_themeId == "C")
+                {
+                    await wv.CoreWebView2.ExecuteScriptAsync(
+                        LightPageScript.Replace("__BG__", "#e9eef5"));
+                }
                 else
                 {
-                    await wv.CoreWebView2.ExecuteScriptAsync(RemovePageStyleScript);
+                    await wv.CoreWebView2.ExecuteScriptAsync(
+                        LightPageScript.Replace("__BG__", "#f5f5f6"));
                 }
             }
             catch
             {
                 // Page not ready or navigating; NavigationCompleted retries.
+            }
+        }
+
+        // ---------------- sidebar actions wired into the page ----------------
+        // How "new conversation" works in the muse.ai app (found by live
+        // recon of the page's controls): there is no global new-chat
+        // button. A fresh conversation is a new SIDE CHAT — the chat
+        // header's title button opens a "chat & side chats" panel that
+        // contains a "新旁聊" (new side chat) button. So: if that button
+        // is already visible click it; otherwise open the panel first and
+        // click it in a second pass. Last-resort fallback: reload the app
+        // root (lands on the main chat).
+        private const string NewChatScript = @"(function(){function vis(el){if(!el)return false;var r=el.getBoundingClientRect();var st=getComputedStyle(el);return r.width>0&&r.height>0&&st.display!=='none'&&st.visibility!=='hidden';}function lab(el){var t='';if(el.getAttribute){t=el.getAttribute('aria-label')||el.getAttribute('title')||'';}if(!t)t=el.textContent||'';return t.replace(/\s+/g,' ').trim();}var els=document.querySelectorAll('button,[role=""button""],a');function find(pred){for(var i=0;i<els.length;i++){var el=els[i];if(!vis(el))continue;if(pred(lab(el)))return el;}return null;}var nb=find(function(t){return t==='新旁聊'||/新旁聊|new side chat/i.test(t);});if(nb){nb.click();return 'clicked:new-side-chat';}var hdr=find(function(t){return t.indexOf('打开聊天和旁聊')>=0;});if(hdr){hdr.click();return 'opened-panel';}return 'none';})()";
+
+        private const string NewChatFollowScript = @"(function(){function vis(el){if(!el)return false;var r=el.getBoundingClientRect();var st=getComputedStyle(el);return r.width>0&&r.height>0&&st.display!=='none'&&st.visibility!=='hidden';}function lab(el){var t='';if(el.getAttribute){t=el.getAttribute('aria-label')||el.getAttribute('title')||'';}if(!t)t=el.textContent||'';return t.replace(/\s+/g,' ').trim();}var els=document.querySelectorAll('button,[role=""button""],a');for(var i=0;i<els.length;i++){var el=els[i];if(!vis(el))continue;var t=lab(el);if(t==='新旁聊'||/新旁聊|new side chat/i.test(t)){el.click();return 'clicked:new-side-chat';}}return 'none';})()";
+
+        private async Task<string> ExecPageScript(string script)
+        {
+            try
+            {
+                var wv = _webView;
+                if (wv == null || wv.CoreWebView2 == null) return "";
+                string raw = await wv.CoreWebView2.ExecuteScriptAsync(script);
+                try { return JsonSerializer.Deserialize<string>(raw) ?? ""; }
+                catch { return ""; }
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        private async void NewChatButton_Click(object sender, EventArgs e)
+        {
+            CloseAllPanels();
+            var wv = _webView;
+            if (wv == null || wv.CoreWebView2 == null) return;
+            string r1 = await ExecPageScript(NewChatScript);
+            if (r1.StartsWith("clicked"))
+            {
+                await Task.Delay(700);
+                ApplyPageTheme();
+                return;
+            }
+            if (r1 == "opened-panel")
+            {
+                await Task.Delay(900);
+                string r2 = await ExecPageScript(NewChatFollowScript);
+                if (r2.StartsWith("clicked"))
+                {
+                    await Task.Delay(700);
+                    ApplyPageTheme();
+                    return;
+                }
+            }
+            // Last resort: reload the app root (the main chat).
+            try { wv.Source = new Uri("https://muse.ai"); }
+            catch { }
+        }
+
+        // Search box: focus the page's own search input; typing then
+        // happens in the page itself. The input only exists while the
+        // page's search UI is open, so if it is absent we first click the
+        // page rail's "搜索" button and focus the input in a second pass.
+        private const string FocusSearchScript = @"(function(){function vis(el){if(!el)return false;var r=el.getBoundingClientRect();var st=getComputedStyle(el);return r.width>0&&r.height>0&&st.display!=='none'&&st.visibility!=='hidden';}function findInput(){var inp=document.querySelector('input[placeholder*=""搜索""],input[aria-label*=""搜索""],input[type=""search""]');if(inp&&vis(inp))return inp;var all=document.querySelectorAll('input,textarea');for(var i=0;i<all.length;i++){var p=all[i].getAttribute('placeholder')||'';if((p.indexOf('搜索')>=0||/search/i.test(p))&&vis(all[i]))return all[i];}return null;}var inp=findInput();if(inp){inp.focus();try{inp.select();}catch(e){}return 'ok';}function lab(el){var t='';if(el.getAttribute){t=el.getAttribute('aria-label')||el.getAttribute('title')||'';}if(!t)t=el.textContent||'';return t.replace(/\s+/g,' ').trim();}var els=document.querySelectorAll('button,[role=""button""],a');for(var j=0;j<els.length;j++){var el=els[j];if(!vis(el))continue;if(lab(el)==='搜索'||/search/i.test(lab(el))){el.click();return 'opened';}}return 'none';})()";
+
+        private const string FocusSearchFollowScript = @"(function(){function vis(el){if(!el)return false;var r=el.getBoundingClientRect();var st=getComputedStyle(el);return r.width>0&&r.height>0&&st.display!=='none'&&st.visibility!=='hidden';}var inp=document.querySelector('input[placeholder*=""搜索""],input[aria-label*=""搜索""],input[type=""search""]');if(!inp||!vis(inp)){var all=document.querySelectorAll('input,textarea');inp=null;for(var i=0;i<all.length;i++){var p=all[i].getAttribute('placeholder')||'';if((p.indexOf('搜索')>=0||/search/i.test(p))&&vis(all[i])){inp=all[i];break;}}}if(inp){inp.focus();try{inp.select();}catch(e){}return 'ok';}return 'none';})()";
+
+        private async void SearchBox_Click(object sender, EventArgs e)
+        {
+            CloseAllPanels();
+            var wv = _webView;
+            if (wv == null || wv.CoreWebView2 == null) return;
+            try
+            {
+                wv.Focus();
+                string r = await ExecPageScript(FocusSearchScript);
+                if (r == "opened")
+                {
+                    await Task.Delay(800);
+                    await ExecPageScript(FocusSearchFollowScript);
+                }
+            }
+            catch
+            {
+                // Page not ready; the box simply does nothing this time.
             }
         }
 
@@ -546,11 +700,11 @@ namespace MuseClient
                 CloseAccountPanel();
             };
 
-            // Plan D: the popover opens UPWARD from the chip at the bottom
-            // of the sidebar.
+            // The popover opens UPWARD from the chip at the bottom of the
+            // sidebar card, aligned with the card's left edge.
             Rectangle wa = Screen.FromControl(this).WorkingArea;
             Point formOrigin = PointToScreen(new Point(0, 0));
-            int x = formOrigin.X + 8;
+            int x = formOrigin.X + 15;
             if (x + form.Width > wa.Right - 4) x = wa.Right - form.Width - 4;
             if (x < wa.Left + 4) x = wa.Left + 4;
             int chipTop = Chip.PointToScreen(new Point(0, 0)).Y;
@@ -600,11 +754,11 @@ namespace MuseClient
                 CloseThemePanel();
             };
 
-            // Opens below the appearance button; flips above it when the
-            // window is too short.
+            // Opens below the appearance row; flips above it when the
+            // window is too short. Aligned with the card's left edge.
             Rectangle wa = Screen.FromControl(this).WorkingArea;
             Point formOrigin = PointToScreen(new Point(0, 0));
-            int x = formOrigin.X + 8;
+            int x = formOrigin.X + 15;
             if (x + form.Width > wa.Right - 4) x = wa.Right - form.Width - 4;
             if (x < wa.Left + 4) x = wa.Left + 4;
             int btnBottom = AppearanceBtn.PointToScreen(new Point(0, AppearanceBtn.Height)).Y;
@@ -891,6 +1045,8 @@ namespace MuseClient
         public string Id;
         public string DisplayName;
         public Color SidebarBg;
+        public Color PageBg;          // window background around the card (v1.4.0)
+        public Color CardBg;          // floating sidebar card fill (v1.4.0)
         public Color StripBg;
         public Color Text;
         public Color Muted;
@@ -913,7 +1069,9 @@ namespace MuseClient
         {
             Id = "A",
             DisplayName = "浅色极简",
-            SidebarBg = Color.FromArgb(247, 247, 248),
+            SidebarBg = Color.FromArgb(255, 255, 255),
+            PageBg = Color.FromArgb(245, 245, 246),
+            CardBg = Color.FromArgb(255, 255, 255),
             StripBg = Color.FromArgb(255, 255, 255),
             Text = Color.FromArgb(31, 35, 40),
             Muted = Color.FromArgb(138, 143, 152),
@@ -935,6 +1093,8 @@ namespace MuseClient
             Id = "B",
             DisplayName = "深色高级",
             SidebarBg = Color.FromArgb(30, 31, 36),
+            PageBg = Color.FromArgb(20, 21, 25),
+            CardBg = Color.FromArgb(30, 31, 36),
             StripBg = Color.FromArgb(23, 24, 28),
             Text = Color.FromArgb(242, 242, 243),
             Muted = Color.FromArgb(155, 160, 166),
@@ -955,7 +1115,9 @@ namespace MuseClient
         {
             Id = "C",
             DisplayName = "毛玻璃",
-            SidebarBg = Color.FromArgb(237, 241, 247),
+            SidebarBg = Color.FromArgb(247, 250, 255),
+            PageBg = Color.FromArgb(233, 238, 245),
+            CardBg = Color.FromArgb(247, 250, 255),
             StripBg = Color.FromArgb(244, 247, 251),
             Text = Color.FromArgb(27, 42, 59),
             Muted = Color.FromArgb(124, 141, 166),
@@ -1235,25 +1397,41 @@ namespace MuseClient
         }
     }
 
-    // ---------------- left sidebar (plan D) ----------------
-    // Wordmark at the top, the appearance button under it, and the account
-    // chip pinned to the bottom. Empty sidebar area drags the window; the
-    // left/bottom edges resize it.
+    // ---------------- left sidebar: floating card (v1.4.0) ----------------
+    // WorkBuddy-style: the panel itself is transparent over the window's
+    // page background; OnPaint draws a soft shadow + a rounded card, and
+    // the children live inside the card: Muse logo + wordmark, search
+    // box, nav rows (new chat, appearance), hairline, and the account
+    // chip pinned to the card's bottom. Empty card area drags the window;
+    // the window edges resize it.
 
     internal sealed class SidebarPanel : Panel
     {
         private ThemeDef _theme = Themes.A;
-        private readonly Font _wordmarkFont = new Font("Microsoft YaHei UI", 13F, FontStyle.Bold);
+        private readonly Font _wordmarkFont = new Font("Microsoft YaHei UI", 15F, FontStyle.Bold);
 
+        public readonly SearchBoxControl Search;
+        public readonly NavRowButton NewChat;
         public readonly AppearanceButton Appearance;
         public readonly AccountChip Chip;
+
+        // Card geometry inside the panel (panel coords). The panel is a
+        // few px larger than the card on every side to hold the shadow.
+        private Rectangle CardRect
+        {
+            get { return new Rectangle(9, 6, Math.Max(0, Width - 18), Math.Max(0, Height - 12)); }
+        }
 
         public SidebarPanel()
         {
             DoubleBuffered = true;
-            BackColor = Themes.A.SidebarBg;
+            BackColor = Themes.A.PageBg;
+            Search = new SearchBoxControl();
+            NewChat = new NavRowButton { Label = "新建对话" };
             Appearance = new AppearanceButton();
             Chip = new AccountChip();
+            Controls.Add(Search);
+            Controls.Add(NewChat);
             Controls.Add(Appearance);
             Controls.Add(Chip);
             LayoutChildren();
@@ -1267,7 +1445,9 @@ namespace MuseClient
             set
             {
                 _theme = value ?? Themes.A;
-                BackColor = _theme.SidebarBg;
+                BackColor = _theme.PageBg;
+                Search.Theme = _theme;
+                NewChat.Theme = _theme;
                 Appearance.Theme = _theme;
                 Chip.Theme = _theme;
                 Invalidate();
@@ -1276,8 +1456,11 @@ namespace MuseClient
 
         private void LayoutChildren()
         {
-            Appearance.SetBounds(12, 76, Math.Max(0, Width - 24), 36);
-            Chip.SetBounds(8, Height - 56, Math.Max(0, Width - 16), 48);
+            Rectangle card = CardRect;
+            Search.SetBounds(card.X + 14, card.Y + 58, Math.Max(0, card.Width - 28), 34);
+            NewChat.SetBounds(card.X + 10, card.Y + 104, Math.Max(0, card.Width - 20), 36);
+            Appearance.SetBounds(card.X + 10, card.Y + 144, Math.Max(0, card.Width - 20), 36);
+            Chip.SetBounds(card.X + 8, card.Bottom - 56, Math.Max(0, card.Width - 16), 48);
         }
 
         protected override void OnResize(EventArgs e)
@@ -1290,10 +1473,68 @@ namespace MuseClient
         {
             base.OnPaint(e);
             Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-            // wordmark
-            var wmRect = new Rectangle(16, 12, Width - 24, 30);
+            Rectangle card = CardRect;
+
+            // soft shadow: two layered rounded rects under the card
+            var shadow1 = new Rectangle(card.X + 1, card.Y + 4, card.Width, card.Height);
+            using (var path = UiArt.RoundedRect(shadow1, 16))
+            using (var brush = new SolidBrush(Color.FromArgb(16, 15, 23, 42)))
+            {
+                g.FillPath(brush, path);
+            }
+            var shadow2 = new Rectangle(card.X, card.Y + 2, card.Width, card.Height);
+            using (var path = UiArt.RoundedRect(shadow2, 16))
+            using (var brush = new SolidBrush(Color.FromArgb(12, 15, 23, 42)))
+            {
+                g.FillPath(brush, path);
+            }
+
+            // the card itself
+            using (var path = UiArt.RoundedRect(card, 15))
+            using (var brush = new SolidBrush(_theme.CardBg))
+            {
+                g.FillPath(brush, path);
+            }
+            using (var path = UiArt.RoundedRect(
+                new Rectangle(card.X, card.Y, card.Width - 1, card.Height - 1), 15))
+            using (var pen = new Pen(_theme.Hairline))
+            {
+                g.DrawPath(pen, path);
+            }
+
+            // logo mark: gradient rounded square with a white sparkle
+            var logoRect = new Rectangle(card.X + 16, card.Y + 15, 28, 28);
+            using (var path = UiArt.RoundedRect(logoRect, 8))
+            using (var brush = new LinearGradientBrush(logoRect,
+                UiArt.Blend(_theme.AvatarFrom, Color.White, 0.10),
+                UiArt.Blend(_theme.AvatarTo, Color.Black, 0.04),
+                LinearGradientMode.ForwardDiagonal))
+            {
+                g.FillPath(brush, path);
+            }
+            float lx = logoRect.X + logoRect.Width / 2f;
+            float ly = logoRect.Y + logoRect.Height / 2f;
+            using (var brush = new SolidBrush(Color.White))
+            {
+                var star = new[]
+                {
+                    new PointF(lx, ly - 7.5f),
+                    new PointF(lx + 2.1f, ly - 2.1f),
+                    new PointF(lx + 7.5f, ly),
+                    new PointF(lx + 2.1f, ly + 2.1f),
+                    new PointF(lx, ly + 7.5f),
+                    new PointF(lx - 2.1f, ly + 2.1f),
+                    new PointF(lx - 7.5f, ly),
+                    new PointF(lx - 2.1f, ly - 2.1f)
+                };
+                g.FillPolygon(brush, star);
+            }
+
+            // wordmark next to the logo
+            var wmRect = new Rectangle(card.X + 54, card.Y + 15, card.Width - 62, 28);
             TextRenderer.DrawText(g, "Muse", _wordmarkFont, wmRect, _theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
@@ -1301,12 +1542,7 @@ namespace MuseClient
             // hairline above the account zone
             using (var pen = new Pen(_theme.Hairline))
             {
-                g.DrawLine(pen, 12, Height - 65, Width - 12, Height - 65);
-            }
-            // right hairline (against the web area)
-            using (var pen = new Pen(_theme.Hairline))
-            {
-                g.DrawLine(pen, Width - 1, 0, Width - 1, Height);
+                g.DrawLine(pen, card.X + 12, card.Bottom - 65, card.Right - 12, card.Bottom - 65);
             }
         }
 
@@ -1346,6 +1582,242 @@ namespace MuseClient
         protected override void Dispose(bool disposing)
         {
             if (disposing) _wordmarkFont.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    // ---------------- search box (sidebar card) ----------------
+    // A WorkBuddy-style rounded search box. It is a button in disguise:
+    // clicking it focuses the page's own search input (see MainForm's
+    // SearchBox_Click), so it never holds text itself.
+
+    internal sealed class SearchBoxControl : Control
+    {
+        private readonly Font _font = new Font("Microsoft YaHei UI", 10F);
+        private ThemeDef _theme = Themes.A;
+        private bool _hover;
+        private bool _pressed;
+
+        public SearchBoxControl()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+            TabStop = false;
+        }
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public ThemeDef Theme
+        {
+            get { return _theme; }
+            set
+            {
+                _theme = value ?? Themes.A;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            _hover = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hover = false;
+            _pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left)
+            {
+                _pressed = true;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            _pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            Color bg = _pressed ? _theme.Pressed : _theme.Hover;
+            using (var path = UiArt.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1), 9))
+            using (var brush = new SolidBrush(bg))
+            {
+                g.FillPath(brush, path);
+            }
+
+            // magnifier glyph
+            float cy = Height / 2f;
+            using (var pen = new Pen(_theme.Muted, 1.5f)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round
+            })
+            {
+                g.DrawEllipse(pen, 12, cy - 6, 11, 11);
+                g.DrawLine(pen, 21.5f, cy + 3.5f, 26, cy + 8);
+            }
+
+            var textRect = new Rectangle(34, 0, Math.Max(0, Width - 34), Height);
+            TextRenderer.DrawText(g, "搜索", _font, textRect, _theme.Muted,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter
+                | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _font.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    // ---------------- nav row: new chat (sidebar card) ----------------
+    // Icon + label row with the WorkBuddy pill hover. Clicking starts a
+    // fresh conversation in the page (see MainForm's NewChatButton_Click).
+
+    internal sealed class NavRowButton : Control
+    {
+        private readonly Font _font = new Font("Microsoft YaHei UI", 10.5F);
+        private ThemeDef _theme = Themes.A;
+        private string _label = "";
+        private bool _hover;
+        private bool _pressed;
+
+        public NavRowButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint
+                | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+            TabStop = false;
+        }
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public ThemeDef Theme
+        {
+            get { return _theme; }
+            set
+            {
+                _theme = value ?? Themes.A;
+                Invalidate();
+            }
+        }
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public string Label
+        {
+            get { return _label; }
+            set
+            {
+                _label = value ?? "";
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            _hover = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hover = false;
+            _pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left)
+            {
+                _pressed = true;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            _pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            if (_hover || _pressed)
+            {
+                Color bg = _pressed ? _theme.Pressed : _theme.Hover;
+                using (var path = UiArt.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1), 8))
+                using (var brush = new SolidBrush(bg))
+                {
+                    g.FillPath(brush, path);
+                }
+            }
+
+            // glyph: chat bubble outline with a plus inside
+            float cy = Height / 2f;
+            using (var pen = new Pen(_theme.Text, 1.4f)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+                LineJoin = LineJoin.Round
+            })
+            using (var path = UiArt.RoundedRect(new Rectangle(11, (int)cy - 8, 17, 14), 4))
+            {
+                g.DrawPath(pen, path);
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(15f, cy + 6f),
+                    new PointF(15f, cy + 10.5f),
+                    new PointF(19.5f, cy + 6f)
+                });
+                g.DrawLine(pen, 19.5f - 3.2f, cy - 1f, 19.5f + 3.2f, cy - 1f);
+                g.DrawLine(pen, 19.5f, cy - 4.2f, 19.5f, cy + 2.2f);
+            }
+
+            var textRect = new Rectangle(38, 0, Math.Max(0, Width - 38), Height);
+            TextRenderer.DrawText(g, _label, _font, textRect, _theme.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter
+                | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _font.Dispose();
             base.Dispose(disposing);
         }
     }
@@ -1654,7 +2126,7 @@ namespace MuseClient
         {
             _chrome = chrome;
             DoubleBuffered = true;
-            BackColor = Themes.A.StripBg;
+            BackColor = Themes.A.PageBg;
             _controls = new WindowControls { Dock = DockStyle.Right, Visible = chrome };
             Controls.Add(_controls);
         }
@@ -1667,20 +2139,14 @@ namespace MuseClient
             set
             {
                 _theme = value ?? Themes.A;
-                BackColor = _theme.StripBg;
+                BackColor = _theme.PageBg;
                 _controls.Theme = _theme;
                 Invalidate();
             }
         }
 
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            using (var pen = new Pen(_theme.Hairline))
-            {
-                e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1);
-            }
-        }
+        // No bottom hairline (v1.4.0): the strip merges into the window
+        // background; the caption buttons sit directly on it.
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -1865,7 +2331,7 @@ namespace MuseClient
                         else
                         {
                             // restore: back square's top/right edges + front square
-                            using (var fb = new SolidBrush(_theme.StripBg))
+                            using (var fb = new SolidBrush(_theme.PageBg))
                             {
                                 g.FillRectangle(fb, cx - 5, cy - 2, 10, 10);
                             }
