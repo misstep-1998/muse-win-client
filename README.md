@@ -89,6 +89,7 @@ dotnet publish -c Release
 
 ## 版本记录
 
+- **v1.3.1**：侧边栏缩窄（216→152）+ 深色主题注入网页样式，中间网页内容一起变黑（切回浅色自动恢复）。
 - **v1.3.0**：方案D侧边栏布局（账号置底）+ A/B/C 三套界面主题可切换（外观按钮）。
 - **v1.2.0**：顶栏账号区视觉重做（自绘标题栏 + 悬浮菜单）。
 - **v1.1.1**：口令与日志改存客户端目录、桌面文件夹合并（agent-token.txt / agent.log 改存 Muse.exe 所在目录，首次运行自动从旧 MuseWinAgent 目录迁移老口令；旧版备份与老 PowerShell 代理收进客户端目录下的 backup-v100 / legacy-powershell-agent 子文件夹）。

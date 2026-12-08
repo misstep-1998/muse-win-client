@@ -38,7 +38,7 @@ namespace MuseClient
         // the Windows 11 Fluent title-bar model: 46px-wide caption buttons
         // with 10px glyphs, close hover #E81123, system-handled 8px radius.
         private const bool UseCustomChrome = true;
-        private const int SidebarWidth = 216;
+        private const int SidebarWidth = 152;
         private const int StripHeight = 38;
 
         private sealed class AccountEntry
@@ -96,7 +96,7 @@ namespace MuseClient
                 catch
                 {
                 }
-                return "1.3.0";
+                return "1.3.1";
             }
         }
 
@@ -365,6 +365,38 @@ namespace MuseClient
             _webHost.BackColor = _theme.StripBg;
             if (save) SaveConfig();
             Invalidate(true);
+            ApplyPageTheme();
+        }
+
+        // ---------------- web page theme (dark reaches the page) ----------------
+        // Theme B also darkens the muse.ai page itself via an injected
+        // <style id="muse-theme-style">; A and C remove it again. CSS only —
+        // page interaction is untouched. Re-applied on NavigationCompleted
+        // and whenever the theme changes.
+
+        private const string DarkPageScript = @"(function(){var id='muse-theme-style';var old=document.getElementById(id);if(old)old.remove();var s=document.createElement('style');s.id=id;s.textContent=':root{color-scheme:dark !important}html,body{background-color:#17181c !important}body{color:#ececf1 !important}div,section,article,aside,header,footer,main,nav,form,fieldset,ul,ol,li,table,thead,tbody,tr,td,th,figure,figcaption,details,summary,[role=""dialog""],[role=""menu""],[role=""tooltip""],[role=""listbox""],[role=""option""]{background-color:#1e1f24 !important}span,p,a,li,td,th,label,strong,em,small,time,h1,h2,h3,h4,h5,h6,div,section,article{color:#ececf1 !important}a{color:#a8c0ff !important}button,input,textarea,select,[role=""button""]{background-color:#26272e !important;color:#ececf1 !important;border-color:#3a3b44 !important}input::placeholder,textarea::placeholder{color:#8a8f98 !important}pre,code{background-color:#26272e !important;color:#e6e6eb !important}svg{color:#c9cad1 !important}*{border-color:#3a3b44 !important;box-shadow:none !important}::selection{background-color:#3d5a99 !important;color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#3f4048 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}';(document.head||document.documentElement).appendChild(s);})();";
+
+        private const string RemovePageStyleScript = @"(function(){var e=document.getElementById('muse-theme-style');if(e)e.remove();})();";
+
+        private async void ApplyPageTheme()
+        {
+            try
+            {
+                var wv = _webView;
+                if (wv == null || wv.CoreWebView2 == null) return;
+                if (_themeId == "B")
+                {
+                    await wv.CoreWebView2.ExecuteScriptAsync(DarkPageScript);
+                }
+                else
+                {
+                    await wv.CoreWebView2.ExecuteScriptAsync(RemovePageStyleScript);
+                }
+            }
+            catch
+            {
+                // Page not ready or navigating; NavigationCompleted retries.
+            }
         }
 
         // ---------------- popovers (account + appearance) ----------------
@@ -665,6 +697,7 @@ namespace MuseClient
                 CoreWebView2Environment env =
                     await CoreWebView2Environment.CreateAsync(null, entry.folder, null);
                 await wv.EnsureCoreWebView2Async(env);
+                wv.CoreWebView2.NavigationCompleted += (snd, ev) => ApplyPageTheme();
                 _webHost.Controls.Add(wv);
                 _webView = wv;
                 _currentIndex = index;
@@ -849,8 +882,9 @@ namespace MuseClient
     }
 
     // ---------------- shell themes (plans A / B / C) ----------------
-    // A theme recolors ONLY the client shell: sidebar, title strip,
-    // popovers, chips. The web page is never touched.
+    // A theme recolors the client shell: sidebar, title strip, popovers,
+    // chips. Theme B additionally injects a dark stylesheet into the web
+    // page (see ApplyPageTheme in MainForm).
 
     internal sealed class ThemeDef
     {
@@ -1450,14 +1484,9 @@ namespace MuseClient
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
 
-            // current theme name + chevron on the right
-            if (_themeName.Length > 0)
-            {
-                var nameRect = new Rectangle(0, 0, Width - 26, Height);
-                TextRenderer.DrawText(g, _themeName, _fontSmall, nameRect, _theme.Muted,
-                    TextFormatFlags.Right | TextFormatFlags.VerticalCenter
-                    | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-            }
+            // The theme name is intentionally not drawn here: at the
+            // narrowed sidebar width it would collide with the label.
+            // The theme popover lists every theme name with a checkmark.
             UiArt.DrawChevron(g, Width - 13, cy, _theme.Muted, false);
         }
 
