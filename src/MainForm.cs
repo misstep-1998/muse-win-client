@@ -42,7 +42,7 @@ namespace MuseClient
         // the Windows 11 Fluent title-bar model: 46px-wide caption buttons
         // with 10px glyphs, close hover #E81123, system-handled 8px radius.
         private const bool UseCustomChrome = true;
-        private const int SidebarPanelWidth = 252;
+        private const int SidebarPanelWidth = 282;
         private const int StripHeight = 38;
 
         private sealed class AccountEntry
@@ -100,7 +100,7 @@ namespace MuseClient
                 catch
                 {
                 }
-                return "1.4.1";
+                return "1.4.2";
             }
         }
 
@@ -122,7 +122,9 @@ namespace MuseClient
         private bool _historyInitialCloseDone;
         private bool _historyPending;
         private bool _historyFallback = true;
-        private int _historyLoadedIndex = -2;
+        private bool _historyGotTitles;
+        private int _historyAutoRetry;
+        private int _historySchedGen;
 
         // TEMP DIAG hook (v1.4.1 page-recon builds only; the final build
         // ships with DiagEnabled = false). When enabled, JS dropped into
@@ -351,9 +353,17 @@ namespace MuseClient
         private void LayoutShell()
         {
             if (_sidebar == null || _rightPanel == null) return;
-            _sidebar.SetBounds(LS(6), LS(6), LS(SidebarPanelWidth),
+            // Sidebar card width follows the window (spec: the mockup's
+            // card is ~23% of the window width), clamped to [264, 360]
+            // logical px; the panel is the card plus 18px of shadow room.
+            double clientLogicalW = ClientSize.Width / (double)DpiScale;
+            int cardLogical = (int)Math.Round(clientLogicalW * 0.23);
+            if (cardLogical < 264) cardLogical = 264;
+            if (cardLogical > 360) cardLogical = 360;
+            int panelLogical = cardLogical + 18;
+            _sidebar.SetBounds(LS(6), LS(6), LS(panelLogical),
                 Math.Max(LS(220), ClientSize.Height - LS(12)));
-            int rx = LS(6) + LS(SidebarPanelWidth) + LS(4);
+            int rx = LS(6) + LS(panelLogical) + LS(4);
             _rightPanel.SetBounds(rx, 0,
                 Math.Max(120, ClientSize.Width - rx), ClientSize.Height);
         }
@@ -506,11 +516,11 @@ namespace MuseClient
         // blend the page background with the shell, hide the page's own
         // dock (its functions moved into our sidebar), purple user
         // bubbles + send button, and float the composer as a big capsule.
-        private const string LightCssA = @"html,body{background-color:#f5f5f6 !important}body>div:first-of-type,main{background-color:#f5f5f6 !important}div[class*=""bg-bg-primary""]{background-color:#f5f5f6 !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}[class*=""hatch-agent-bubble-bg""]{background-color:#ffffff !important;box-shadow:0 1px 3px rgba(25,25,50,.07) !important}.muse-composer-card{border-radius:24px !important;background-color:#ffffff !important;box-shadow:0 12px 32px rgba(25,25,50,.13),0 2px 6px rgba(25,25,50,.06) !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important}.muse-send-btn svg{color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#c9c9cf !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}";
+        private const string LightCssA = @"html,body{background-color:#e9e9f0 !important}body>div:first-of-type,main{background-color:#e9e9f0 !important}div[class*=""bg-bg-primary""]{background-color:#e9e9f0 !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}[class*=""hatch-agent-bubble-bg""]{background-color:#ffffff !important;box-shadow:0 1px 3px rgba(25,25,50,.07) !important}.muse-composer-card{border-radius:28px !important;max-width:900px !important;margin-left:auto !important;margin-right:auto !important;min-height:68px !important;background-color:#ffffff !important;box-shadow:0 12px 32px rgba(25,25,50,.13),0 2px 6px rgba(25,25,50,.06) !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important;width:40px !important;height:40px !important;border-radius:50% !important;flex:none !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important}.muse-send-btn svg{color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#c9c9cf !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}";
 
-        private const string LightCssC = @"html,body{background-color:#e9eef5 !important}body>div:first-of-type,main{background-color:#e9eef5 !important}div[class*=""bg-bg-primary""]{background-color:#e9eef5 !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}[class*=""hatch-agent-bubble-bg""]{background-color:#ffffff !important;box-shadow:0 1px 3px rgba(25,40,80,.08) !important}.muse-composer-card{border-radius:24px !important;background-color:#ffffff !important;box-shadow:0 12px 32px rgba(25,40,80,.13),0 2px 6px rgba(25,40,80,.06) !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important}.muse-send-btn svg{color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#bfc9d8 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}";
+        private const string LightCssC = @"html,body{background-color:#e9eef5 !important}body>div:first-of-type,main{background-color:#e9eef5 !important}div[class*=""bg-bg-primary""]{background-color:#e9eef5 !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}[class*=""hatch-agent-bubble-bg""]{background-color:#ffffff !important;box-shadow:0 1px 3px rgba(25,40,80,.08) !important}.muse-composer-card{border-radius:28px !important;max-width:900px !important;margin-left:auto !important;margin-right:auto !important;min-height:68px !important;background-color:#ffffff !important;box-shadow:0 12px 32px rgba(25,40,80,.13),0 2px 6px rgba(25,40,80,.06) !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important;width:40px !important;height:40px !important;border-radius:50% !important;flex:none !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important}.muse-send-btn svg{color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#bfc9d8 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}";
 
-        private const string DarkCss = @":root{color-scheme:dark !important}html,body{background-color:#17181c !important}body{color:#ececf1 !important}div,section,article,aside,header,footer,main,nav,form,fieldset,ul,ol,li,table,thead,tbody,tr,td,th,figure,figcaption,details,summary,[role=""dialog""],[role=""menu""],[role=""tooltip""],[role=""listbox""],[role=""option""]{background-color:#1e1f24 !important}span,p,a,li,td,th,label,strong,em,small,time,h1,h2,h3,h4,h5,h6,div,section,article{color:#ececf1 !important}a{color:#a8c0ff !important}button,input,textarea,select,[role=""button""]{background-color:#26272e !important;color:#ececf1 !important;border-color:#3a3b44 !important}input::placeholder,textarea::placeholder{color:#8a8f98 !important}pre,code{background-color:#26272e !important;color:#e6e6eb !important}svg{color:#c9cad1 !important}*{border-color:#3a3b44 !important;box-shadow:none !important}::selection{background-color:#3d5a99 !important;color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#3f4048 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}.muse-composer-card{background-color:#26272e !important;border-radius:24px !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important}.muse-send-btn svg{color:#ffffff !important}";
+        private const string DarkCss = @":root{color-scheme:dark !important}html,body{background-color:#17181c !important}body{color:#ececf1 !important}div,section,article,aside,header,footer,main,nav,form,fieldset,ul,ol,li,table,thead,tbody,tr,td,th,figure,figcaption,details,summary,[role=""dialog""],[role=""menu""],[role=""tooltip""],[role=""listbox""],[role=""option""]{background-color:#1e1f24 !important}span,p,a,li,td,th,label,strong,em,small,time,h1,h2,h3,h4,h5,h6,div,section,article{color:#ececf1 !important}a{color:#a8c0ff !important}button,input,textarea,select,[role=""button""]{background-color:#26272e !important;color:#ececf1 !important;border-color:#3a3b44 !important}input::placeholder,textarea::placeholder{color:#8a8f98 !important}pre,code{background-color:#26272e !important;color:#e6e6eb !important}svg{color:#c9cad1 !important}*{border-color:#3a3b44 !important;box-shadow:none !important}::selection{background-color:#3d5a99 !important;color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#3f4048 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}.muse-composer-card{background-color:#26272e !important;border-radius:28px !important;max-width:900px !important;margin-left:auto !important;margin-right:auto !important;min-height:68px !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important;width:40px !important;height:40px !important;border-radius:50% !important;flex:none !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important}.muse-send-btn svg{color:#ffffff !important}";
 
         // Tagging pass (all themes): collapse the dock's layout inset,
         // tag the dock root, the composer card and the send button so the
@@ -773,10 +783,37 @@ namespace MuseClient
                 + "return 'none';})()";
         }
 
-        private async void QueueInitialHistory()
+        // Auto history (v1.4.2): armed by every NavigationCompleted with a
+        // debounce generation counter, so the sidebar list fills in on its
+        // own a few seconds after launch — the v1.4.1 build only scraped
+        // once per account behind a gate, and if that single early attempt
+        // landed while the app was still booting, the list stayed empty
+        // until the user clicked something.
+        private async void ScheduleHistoryAuto(int delayMs)
         {
-            await Task.Delay(2200);
+            int gen = ++_historySchedGen;
+            try { await Task.Delay(delayMs); }
+            catch { return; }
+            if (gen != _historySchedGen) return;
             RefreshHistoryAsync();
+        }
+
+        // A refresh that produced no titles: if real titles are already on
+        // screen, keep them (a transient failure must not wipe the list);
+        // otherwise show the fallback row and, while the app may still be
+        // booting, retry with backoff until the list populates itself.
+        private void NoteHistoryFailure()
+        {
+            if (_historyGotTitles) return;
+            SetHistoryFallback();
+            if (_historyAutoRetry < 4)
+            {
+                _historyAutoRetry++;
+                int delay = _historyAutoRetry == 1 ? 4000
+                    : _historyAutoRetry == 2 ? 8000
+                    : _historyAutoRetry == 3 ? 15000 : 25000;
+                ScheduleHistoryAuto(delay);
+            }
         }
 
         private async void DelayedHistoryRefresh()
@@ -814,7 +851,7 @@ namespace MuseClient
                     string o = await ToggleChatPanelAsync();
                     if (o != "opened")
                     {
-                        SetHistoryFallback();
+                        NoteHistoryFailure();
                         return;
                     }
                     opened = true;
@@ -830,11 +867,13 @@ namespace MuseClient
                 if (titles != null && titles.Count > 0)
                 {
                     _historyFallback = false;
+                    _historyGotTitles = true;
+                    _historyAutoRetry = 0;
                     _sidebar.SetHistory(titles, false);
                 }
                 else
                 {
-                    SetHistoryFallback();
+                    NoteHistoryFailure();
                 }
                 if (opened || !_historyInitialCloseDone)
                 {
@@ -849,7 +888,7 @@ namespace MuseClient
             }
             catch
             {
-                SetHistoryFallback();
+                NoteHistoryFailure();
             }
             finally
             {
@@ -1234,6 +1273,9 @@ namespace MuseClient
 
             _switching = true;
             Chip.Enabled = false;
+            _historyGotTitles = false;
+            _historyAutoRetry = 0;
+            _historySchedGen++;
             int previous = _currentIndex;
             try
             {
@@ -1255,11 +1297,7 @@ namespace MuseClient
                 wv.CoreWebView2.NavigationCompleted += (snd, ev) =>
                 {
                     ApplyPageTheme();
-                    if (_historyLoadedIndex != _currentIndex)
-                    {
-                        _historyLoadedIndex = _currentIndex;
-                        QueueInitialHistory();
-                    }
+                    ScheduleHistoryAuto(2800);
                 };
                 _webHost.Controls.Add(wv);
                 _webView = wv;
@@ -1480,7 +1518,7 @@ namespace MuseClient
             Id = "A",
             DisplayName = "浅色极简",
             SidebarBg = Color.FromArgb(255, 255, 255),
-            PageBg = Color.FromArgb(245, 245, 246),
+            PageBg = Color.FromArgb(233, 233, 240),
             CardBg = Color.FromArgb(255, 255, 255),
             StripBg = Color.FromArgb(255, 255, 255),
             Text = Color.FromArgb(31, 35, 40),
@@ -1493,7 +1531,7 @@ namespace MuseClient
             Hover = Color.FromArgb(236, 236, 241),
             Pressed = Color.FromArgb(224, 224, 230),
             Accent = Color.FromArgb(31, 35, 40),
-            NavPill = Color.FromArgb(236, 233, 253),
+            NavPill = Color.FromArgb(228, 225, 249),
             TintCurrent = false,
             CaptionHover = Color.FromArgb(242, 242, 242),
             CaptionPressed = Color.FromArgb(235, 235, 235)
@@ -1825,15 +1863,17 @@ namespace MuseClient
     internal sealed class SidebarPanel : Panel
     {
         private ThemeDef _theme = Themes.A;
-        private readonly Font _wordmarkFont = new Font("Microsoft YaHei UI", 19.5F, FontStyle.Bold);
+        private readonly Font _wordmarkFont = new Font("Microsoft YaHei UI", 22.5F, FontStyle.Bold);
         private readonly Font _groupFont = new Font("Microsoft YaHei UI", 10F);
         private float _scale = 1f;
-        private Rectangle _funcLabelRect = Rectangle.Empty;
+        private int _histDividerY = -1;
+        private bool _sectionsExpanded;
 
         public readonly SearchBoxControl Search;
         public readonly NavRowButton NewChat;
         public readonly NavRowButton SearchNav;
         public readonly NavRowButton AccountRow;
+        public readonly NavRowButton MoreRow;
         public readonly List<NavRowButton> Sections = new List<NavRowButton>();
         public readonly AppearanceButton Appearance;
         public readonly HistoryListControl History;
@@ -1888,6 +1928,22 @@ namespace MuseClient
                 Sections.Add(row);
                 Controls.Add(row);
             }
+            // The six app sections hide behind this one collapsible row
+            // (spec: they must not show in the default sidebar view).
+            MoreRow = new NavRowButton
+            {
+                Label = "更多功能",
+                Glyph = NavGlyph.More,
+                ExpandState = 1
+            };
+            MoreRow.Click += (sender, e) =>
+            {
+                _sectionsExpanded = !_sectionsExpanded;
+                MoreRow.ExpandState = _sectionsExpanded ? 2 : 1;
+                LayoutChildren();
+                Invalidate();
+            };
+            Controls.Add(MoreRow);
             Appearance = new AppearanceButton();
             History = new HistoryListControl();
             Chip = new AccountChip();
@@ -1914,6 +1970,7 @@ namespace MuseClient
                 NewChat.Theme = _theme;
                 SearchNav.Theme = _theme;
                 AccountRow.Theme = _theme;
+                MoreRow.Theme = _theme;
                 foreach (NavRowButton s in Sections) s.Theme = _theme;
                 Appearance.Theme = _theme;
                 History.Theme = _theme;
@@ -1947,31 +2004,27 @@ namespace MuseClient
             int rowX = card.X + L(12);
             int rowW = Math.Max(0, card.Width - L(24));
 
-            // search pill under the centered logo block
-            Search.SetBounds(card.X + L(16), card.Y + L(76),
-                Math.Max(0, card.Width - L(32)), L(36));
+            // search pill under the centered logo block (the logo mark is
+            // 48 tall starting at card.Y + 20 in OnPaint)
+            Search.SetBounds(card.X + L(16), card.Y + L(86),
+                Math.Max(0, card.Width - L(32)), L(40));
 
             // mockup top group: 新建对话 / 搜索对话 / 外观主题 / 账号
-            int y = card.Y + L(126);
-            NewChat.SetBounds(rowX, y, rowW, L(46)); y += L(48);
-            SearchNav.SetBounds(rowX, y, rowW, L(46)); y += L(48);
-            Appearance.SetBounds(rowX, y, rowW, L(46)); y += L(48);
-            AccountRow.SetBounds(rowX, y, rowW, L(46)); y += L(46);
+            int y = card.Y + L(142);
+            NewChat.SetBounds(rowX, y, rowW, L(52)); y += L(56);
+            SearchNav.SetBounds(rowX, y, rowW, L(52)); y += L(56);
+            Appearance.SetBounds(rowX, y, rowW, L(52)); y += L(56);
+            AccountRow.SetBounds(rowX, y, rowW, L(52)); y += L(52);
 
-            // 功能 group label + section rows
-            _funcLabelRect = new Rectangle(card.X + L(16), y + L(14),
-                Math.Max(0, card.Width - L(32)), L(22));
-            y = _funcLabelRect.Bottom + L(2);
-            foreach (NavRowButton s in Sections)
-            {
-                s.SetBounds(rowX, y, rowW, L(46));
-                y += L(48);
-            }
-            int sectionsBottom = y - L(2);
+            // hairline, then the history list. The six app sections are
+            // NOT in the default view (spec): they sit under the single
+            // collapsible 更多功能 row below the history list.
+            _histDividerY = y + L(10);
+            int histTop = y + L(16);
 
-            // history fills what is left above the account zone
-            int histTop = sectionsBottom + L(16);
-            int histBottom = card.Bottom - L(70);
+            int secH = _sectionsExpanded ? L(56) * Sections.Count : 0;
+            int moreY = card.Bottom - L(74) - secH - L(52);
+            int histBottom = moreY - L(4);
             int histH = histBottom - histTop;
             if (histH >= L(HistoryListControl.HeaderHeight + 16))
             {
@@ -1983,6 +2036,16 @@ namespace MuseClient
                 History.Visible = false;
                 History.SetBounds(rowX, histTop, rowW, 0);
             }
+
+            MoreRow.SetBounds(rowX, moreY, rowW, L(52));
+            int sy = moreY + L(56);
+            foreach (NavRowButton s in Sections)
+            {
+                s.Visible = _sectionsExpanded;
+                s.SetBounds(rowX, sy, rowW, L(52));
+                sy += L(56);
+            }
+
             Chip.SetBounds(card.X + L(8), card.Bottom - L(62),
                 Math.Max(0, card.Width - L(16)), L(54));
         }
@@ -2035,10 +2098,19 @@ namespace MuseClient
             }
 
             // logo mark: gradient rounded square with a white sparkle
-            var wmSize = new Size(L(56), L(26));
-            int markSize = L(40);
+            // Wordmark width is MEASURED on the paint DC (v1.4.2 fix): the
+            // old hard-coded 56px box was narrower than the real glyphs,
+            // so the final "e" of "Muse" was clipped by the text rect.
+            int markSize = L(48);
             int logoGap = L(10);
-            int logoTotal = markSize + logoGap + wmSize.Width;
+            // Measure with the SAME GDI path that draws the wordmark
+            // (TextRenderer.DrawText below): GDI+ MeasureString over-reads
+            // this font by ~2x, which pushed the "centered" group left.
+            int wmWidth = TextRenderer.MeasureText(g, "Muse", _wordmarkFont,
+                new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width
+                + L(4);
+            int logoTotal = markSize + logoGap + wmWidth;
             int logoX = card.X + Math.Max(0, (card.Width - logoTotal) / 2);
             var logoRect = new Rectangle(logoX, card.Y + L(20), markSize, markSize);
             using (var path = UiArt.RoundedRect(logoRect, L(11)))
@@ -2070,17 +2142,19 @@ namespace MuseClient
 
             // wordmark next to the logo
             var wmRect = new Rectangle(logoRect.Right + logoGap, logoRect.Y,
-                wmSize.Width + 4, markSize);
+                wmWidth, markSize);
             TextRenderer.DrawText(g, "Muse", _wordmarkFont, wmRect, _theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
 
-            // 功能 group label (positioned by LayoutChildren)
-            if (!_funcLabelRect.IsEmpty)
+            // hairline between the top group and the history list
+            if (_histDividerY > 0)
             {
-                TextRenderer.DrawText(g, "功能", _groupFont, _funcLabelRect, _theme.Muted,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter
-                    | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                using (var pen = new Pen(_theme.Hairline))
+                {
+                    g.DrawLine(pen, card.X + L(16), _histDividerY,
+                        card.Right - L(16), _histDividerY);
+                }
             }
 
             // hairline above the account zone
@@ -2142,7 +2216,7 @@ namespace MuseClient
 
     internal sealed class SearchBoxControl : Control
     {
-        private readonly Font _font = new Font("Microsoft YaHei UI", 11F);
+        private readonly Font _font = new Font("Microsoft YaHei UI", 12F);
         private ThemeDef _theme = Themes.A;
         private bool _hover;
         private bool _pressed;
@@ -2250,12 +2324,12 @@ namespace MuseClient
 
     internal enum NavGlyph
     {
-        NewChat, Chat, Search, Feed, Idea, Goal, Library, Settings, Account
+        NewChat, Chat, Search, Feed, Idea, Goal, Library, Settings, Account, More
     }
 
     internal sealed class NavRowButton : Control
     {
-        private readonly Font _font = new Font("Microsoft YaHei UI", 11.5F);
+        private readonly Font _font = new Font("Microsoft YaHei UI", 12F);
         private ThemeDef _theme = Themes.A;
         private string _label = "";
         private NavGlyph _glyph = NavGlyph.NewChat;
@@ -2320,6 +2394,22 @@ namespace MuseClient
             set
             {
                 _highlight = value;
+                Invalidate();
+            }
+        }
+
+        // Expand/collapse chevron at the row's right edge (the sidebar's
+        // "更多功能" row): 0 = none, 1 = collapsed (down), 2 = expanded (up).
+        private int _expandState;
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public int ExpandState
+        {
+            get { return _expandState; }
+            set
+            {
+                _expandState = value;
                 Invalidate();
             }
         }
@@ -2399,6 +2489,12 @@ namespace MuseClient
             TextRenderer.DrawText(g, _label, _font, textRect, _theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+
+            if (_expandState != 0)
+            {
+                UiArt.DrawChevron(g, Width - 20f * u, cy, _theme.Muted,
+                    _expandState == 2);
+            }
         }
 
         private void DrawGlyph(Graphics g, Pen pen, float cx, float cy)
@@ -2465,6 +2561,14 @@ namespace MuseClient
                     g.DrawEllipse(pen, cx - 3.6f, cy - 8.8f, 7.2f, 7.2f);
                     g.DrawArc(pen, cx - 8f, cy + 0.2f, 16f, 13f, 195, 150);
                     break;
+                case NavGlyph.More:
+                    using (var dot = new SolidBrush(_theme.Text))
+                    {
+                        g.FillEllipse(dot, cx - 8f, cy - 1.8f, 3.6f, 3.6f);
+                        g.FillEllipse(dot, cx - 1.8f, cy - 1.8f, 3.6f, 3.6f);
+                        g.FillEllipse(dot, cx + 4.4f, cy - 1.8f, 3.6f, 3.6f);
+                    }
+                    break;
                 default: // NewChat: bubble with a plus
                     using (var path = UiArt.RoundedRect(new Rectangle((int)cx - 8, (int)cy - 8, 17, 14), 4))
                     {
@@ -2501,8 +2605,8 @@ namespace MuseClient
         public event Action<string> ItemClicked;
         public event Action HeaderClicked;
 
-        public const int HeaderHeight = 30;
-        public const int RowHeight = 44;
+        public const int HeaderHeight = 34;
+        public const int RowHeight = 52;
 
         private float S { get { return DeviceDpi / 96f; } }
         private int HH { get { return (int)Math.Round(HeaderHeight * S); } }
@@ -2510,7 +2614,7 @@ namespace MuseClient
         public const string FallbackText = "全部对话";
 
         private readonly Font _headerFont = new Font("Microsoft YaHei UI", 10F);
-        private readonly Font _font = new Font("Microsoft YaHei UI", 11F);
+        private readonly Font _font = new Font("Microsoft YaHei UI", 12F);
         private ThemeDef _theme = Themes.A;
         private readonly List<string> _items = new List<string>();
         private bool _fallback = true;
@@ -2659,7 +2763,7 @@ namespace MuseClient
                 {
                     var state = g.Save();
                     g.TranslateTransform(19f * S, cy);
-                    g.ScaleTransform(1.25f * S, 1.25f * S);
+                    g.ScaleTransform(1.45f * S, 1.45f * S);
                     using (var path = UiArt.RoundedRect(new Rectangle(-7, -6, 14, 11), 3))
                     {
                         g.DrawPath(pen, path);
@@ -2700,7 +2804,7 @@ namespace MuseClient
 
     internal sealed class AppearanceButton : Control
     {
-        private readonly Font _font = new Font("Microsoft YaHei UI", 11.5F);
+        private readonly Font _font = new Font("Microsoft YaHei UI", 12F);
         private readonly Font _fontSmall = new Font("Microsoft YaHei UI", 9F);
 
         private ThemeDef _theme = Themes.A;
@@ -2855,7 +2959,7 @@ namespace MuseClient
 
     internal sealed class AccountChip : Control
     {
-        private readonly Font _nameFont = new Font("Microsoft YaHei UI", 11.5F);
+        private readonly Font _nameFont = new Font("Microsoft YaHei UI", 11.5F, FontStyle.Bold);
 
         private ThemeDef _theme = Themes.A;
         private string _accountName = "";
@@ -2971,8 +3075,10 @@ namespace MuseClient
             float u = Height / 54f;
             int av = (int)Math.Round(34f * u);
             var avatarRect = new Rectangle((int)(10f * u), (Height - av) / 2, av, av);
+            // Mockup look: a purple gradient disc with the white initial,
+            // regardless of the shell theme's own avatar colors.
             UiArt.PaintAvatar(g, avatarRect, _accountName, !Enabled,
-                _theme.AvatarFrom, _theme.AvatarTo);
+                Color.FromArgb(168, 120, 250), Color.FromArgb(108, 92, 231));
 
             Color nameColor = Enabled ? _theme.Text : _theme.Muted;
             var textRect = new Rectangle((int)(54f * u), 0,
