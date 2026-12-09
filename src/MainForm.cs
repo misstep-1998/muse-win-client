@@ -100,7 +100,7 @@ namespace MuseClient
                 catch
                 {
                 }
-                return "1.4.2";
+                return "1.4.3";
             }
         }
 
@@ -516,17 +516,17 @@ namespace MuseClient
         // blend the page background with the shell, hide the page's own
         // dock (its functions moved into our sidebar), purple user
         // bubbles + send button, and float the composer as a big capsule.
-        private const string LightCssA = @"html,body{background-color:#e9e9f0 !important}body>div:first-of-type,main{background-color:#e9e9f0 !important}div[class*=""bg-bg-primary""]{background-color:#e9e9f0 !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}[class*=""hatch-agent-bubble-bg""]{background-color:#ffffff !important;box-shadow:0 1px 3px rgba(25,25,50,.07) !important}.muse-composer-card{border-radius:28px !important;max-width:900px !important;margin-left:auto !important;margin-right:auto !important;min-height:68px !important;background-color:#ffffff !important;box-shadow:0 12px 32px rgba(25,25,50,.13),0 2px 6px rgba(25,25,50,.06) !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important;width:40px !important;height:40px !important;border-radius:50% !important;flex:none !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important}.muse-send-btn svg{color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#c9c9cf !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}";
+        private const string LightCssA = @"html,body{background-color:#e9e9f0 !important}body>div:first-of-type,main{background-color:#e9e9f0 !important}div[class*=""bg-bg-primary""]{background-color:#e9e9f0 !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}[class*=""hatch-agent-bubble-bg""]{background-color:#ffffff !important;box-shadow:0 1px 3px rgba(25,25,50,.07) !important}.muse-composer-card{border-radius:28px !important;max-width:1100px !important;margin-left:auto !important;margin-right:auto !important;min-height:68px !important;background-color:#ffffff !important;box-shadow:0 12px 32px rgba(25,25,50,.13),0 2px 6px rgba(25,25,50,.06) !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important;width:40px !important;height:40px !important;border-radius:50% !important;flex:none !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important}.muse-send-btn svg{color:#ffffff !important}.muse-bg-tint{background-color:#e9e9f0 !important}.muse-composer-wrap{max-width:1100px !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#c9c9cf !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}";
 
-        private const string LightCssC = @"html,body{background-color:#e9eef5 !important}body>div:first-of-type,main{background-color:#e9eef5 !important}div[class*=""bg-bg-primary""]{background-color:#e9eef5 !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}[class*=""hatch-agent-bubble-bg""]{background-color:#ffffff !important;box-shadow:0 1px 3px rgba(25,40,80,.08) !important}.muse-composer-card{border-radius:28px !important;max-width:900px !important;margin-left:auto !important;margin-right:auto !important;min-height:68px !important;background-color:#ffffff !important;box-shadow:0 12px 32px rgba(25,40,80,.13),0 2px 6px rgba(25,40,80,.06) !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important;width:40px !important;height:40px !important;border-radius:50% !important;flex:none !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important}.muse-send-btn svg{color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#bfc9d8 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}";
+        private const string LightCssC = @"html,body{background-color:#e9eef5 !important}body>div:first-of-type,main{background-color:#e9eef5 !important}div[class*=""bg-bg-primary""]{background-color:#e9eef5 !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}[class*=""hatch-agent-bubble-bg""]{background-color:#ffffff !important;box-shadow:0 1px 3px rgba(25,40,80,.08) !important}.muse-composer-card{border-radius:28px !important;max-width:1100px !important;margin-left:auto !important;margin-right:auto !important;min-height:68px !important;background-color:#ffffff !important;box-shadow:0 12px 32px rgba(25,40,80,.13),0 2px 6px rgba(25,40,80,.06) !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important;width:40px !important;height:40px !important;border-radius:50% !important;flex:none !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important}.muse-send-btn svg{color:#ffffff !important}.muse-bg-tint{background-color:#e9eef5 !important}.muse-composer-wrap{max-width:1100px !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#bfc9d8 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}";
 
-        private const string DarkCss = @":root{color-scheme:dark !important}html,body{background-color:#17181c !important}body{color:#ececf1 !important}div,section,article,aside,header,footer,main,nav,form,fieldset,ul,ol,li,table,thead,tbody,tr,td,th,figure,figcaption,details,summary,[role=""dialog""],[role=""menu""],[role=""tooltip""],[role=""listbox""],[role=""option""]{background-color:#1e1f24 !important}span,p,a,li,td,th,label,strong,em,small,time,h1,h2,h3,h4,h5,h6,div,section,article{color:#ececf1 !important}a{color:#a8c0ff !important}button,input,textarea,select,[role=""button""]{background-color:#26272e !important;color:#ececf1 !important;border-color:#3a3b44 !important}input::placeholder,textarea::placeholder{color:#8a8f98 !important}pre,code{background-color:#26272e !important;color:#e6e6eb !important}svg{color:#c9cad1 !important}*{border-color:#3a3b44 !important;box-shadow:none !important}::selection{background-color:#3d5a99 !important;color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#3f4048 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}.muse-composer-card{background-color:#26272e !important;border-radius:28px !important;max-width:900px !important;margin-left:auto !important;margin-right:auto !important;min-height:68px !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important;width:40px !important;height:40px !important;border-radius:50% !important;flex:none !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important}.muse-send-btn svg{color:#ffffff !important}";
+        private const string DarkCss = @":root{color-scheme:dark !important}html,body{background-color:#17181c !important}body{color:#ececf1 !important}div,section,article,aside,header,footer,main,nav,form,fieldset,ul,ol,li,table,thead,tbody,tr,td,th,figure,figcaption,details,summary,[role=""dialog""],[role=""menu""],[role=""tooltip""],[role=""listbox""],[role=""option""]{background-color:#1e1f24 !important}span,p,a,li,td,th,label,strong,em,small,time,h1,h2,h3,h4,h5,h6,div,section,article{color:#ececf1 !important}a{color:#a8c0ff !important}button,input,textarea,select,[role=""button""]{background-color:#26272e !important;color:#ececf1 !important;border-color:#3a3b44 !important}input::placeholder,textarea::placeholder{color:#8a8f98 !important}pre,code{background-color:#26272e !important;color:#e6e6eb !important}svg{color:#c9cad1 !important}*{border-color:#3a3b44 !important;box-shadow:none !important}::selection{background-color:#3d5a99 !important;color:#ffffff !important}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background-color:#3f4048 !important;border-radius:5px}::-webkit-scrollbar-track{background-color:transparent !important}.muse-dockcol{display:none !important}[class*=""bg-chat-user-bubble""]{background-color:#6c5ce7 !important;color:#ffffff !important}[class*=""bg-chat-user-bubble""] *{color:#ffffff !important}.muse-composer-card{background-color:#26272e !important;border-radius:28px !important;max-width:1100px !important;margin-left:auto !important;margin-right:auto !important;min-height:68px !important}.muse-send-btn{background-color:#6c5ce7 !important;color:#ffffff !important;width:40px !important;height:40px !important;border-radius:50% !important;flex:none !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important}.muse-send-btn svg{color:#ffffff !important}.muse-composer-wrap{max-width:1100px !important}";
 
         // Tagging pass (all themes): collapse the dock's layout inset,
         // tag the dock root, the composer card and the send button so the
         // stylesheet can reach them. A MutationObserver re-tags after the
         // app re-renders (installed once per document).
-        private const string TaggerJs = @"function __lab(el){var t='';if(el.getAttribute){t=el.getAttribute('aria-label')||el.getAttribute('title')||'';}if(!t)t=el.textContent||'';return t.replace(/\s+/g,' ').trim();}function __tagAll(){try{var divs=document.querySelectorAll('div');for(var i=0;i<divs.length;i++){var cn=divs[i].className;if(typeof cn==='string'&&cn.indexOf('start-0')>=0&&cn.indexOf('bottom-0')>=0&&cn.indexOf('z-[')>=0){var rw=divs[i].getBoundingClientRect().width;document.documentElement.style.setProperty('--hatch-shell-nav-inset',(rw>100?Math.round(rw-72):0)+'px');var inner=divs[i].querySelector(':scope>div');if(inner){var ch=inner.children;for(var c=0;c<ch.length;c++){var cr=ch[c].getBoundingClientRect();if(cr.width>50&&cr.width<90&&cr.left<4){ch[c].classList.add('muse-dockcol');break;}}}break;}}var eds=document.querySelectorAll('textarea,[contenteditable=""true""]');for(var j=0;j<eds.length;j++){var ed=eds[j];var r=ed.getBoundingClientRect();if(r.width<200||r.bottom<window.innerHeight*0.55)continue;var n=ed,card=null;for(var k=0;k<7&&n;k++){n=n.parentElement;if(!n)break;var nr=n.getBoundingClientRect();var cs=getComputedStyle(n);if(nr.width>280&&parseFloat(cs.borderTopLeftRadius)>4){card=n;break;}}if(card){card.classList.add('muse-composer-card');var btns=card.querySelectorAll('button');for(var b=0;b<btns.length;b++){var bl=__lab(btns[b]);if(bl.indexOf('发送')>=0||/send/i.test(bl)){btns[b].classList.add('muse-send-btn');}}}break;}}catch(e){}}window.__museTagAll=__tagAll;__tagAll();if(!window.__museTagObs){window.__museTagObs=1;var __pend=false;new MutationObserver(function(){if(__pend)return;__pend=true;setTimeout(function(){__pend=false;if(window.__museTagAll)window.__museTagAll();},300);}).observe(document.documentElement,{childList:true,subtree:true});}";
+        private const string TaggerJs = @"function __lab(el){var t='';if(el.getAttribute){t=el.getAttribute('aria-label')||el.getAttribute('title')||'';}if(!t)t=el.textContent||'';return t.replace(/\s+/g,' ').trim();}function __tagAll(){try{var divs=document.querySelectorAll('div');for(var i=0;i<divs.length;i++){var cn=divs[i].className;if(typeof cn==='string'&&cn.indexOf('start-0')>=0&&cn.indexOf('bottom-0')>=0&&cn.indexOf('z-[')>=0){var rw=divs[i].getBoundingClientRect().width;document.documentElement.style.setProperty('--hatch-shell-nav-inset',(rw>100?Math.round(rw-72):0)+'px');var inner=divs[i].querySelector(':scope>div');if(inner){var ch=inner.children;for(var c=0;c<ch.length;c++){var cr=ch[c].getBoundingClientRect();if(cr.width>50&&cr.width<90&&cr.left<4){ch[c].classList.add('muse-dockcol');break;}}}break;}}var eds=document.querySelectorAll('textarea,[contenteditable=""true""]');for(var j=0;j<eds.length;j++){var ed=eds[j];var r=ed.getBoundingClientRect();if(r.width<200||r.bottom<window.innerHeight*0.55)continue;var n=ed,card=null;for(var k=0;k<7&&n;k++){n=n.parentElement;if(!n)break;var nr=n.getBoundingClientRect();var cs=getComputedStyle(n);if(nr.width>280&&parseFloat(cs.borderTopLeftRadius)>4){card=n;break;}}if(card){card.classList.add('muse-composer-card');var btns=card.querySelectorAll('button');for(var b=0;b<btns.length;b++){var bl=__lab(btns[b]);if(bl.indexOf('发送')>=0||/send/i.test(bl)){btns[b].classList.add('muse-send-btn');}}var wn=card;for(var w2=0;w2<9&&wn;w2++){wn=wn.parentElement;if(!wn)break;var wc=wn.className;if(typeof wc==='string'&&wc.indexOf('max-w-3xl')>=0){wn.classList.add('muse-composer-wrap');break;}}}break;}var tint=document.querySelectorAll('div,main,section,aside,header');for(var t2=0;t2<tint.length;t2++){var te=tint[t2];var tr2=te.getBoundingClientRect();if(tr2.width>=window.innerWidth*0.6&&tr2.height>=window.innerHeight*0.6){var tb=getComputedStyle(te).backgroundColor;if(tb&&tb!=='rgba(0, 0, 0, 0)'&&tb!=='transparent'){te.classList.add('muse-bg-tint');}}}}catch(e){}}window.__museTagAll=__tagAll;__tagAll();if(!window.__museTagObs){window.__museTagObs=1;var __pend=false;new MutationObserver(function(){if(__pend)return;__pend=true;setTimeout(function(){__pend=false;if(window.__museTagAll)window.__museTagAll();},300);}).observe(document.documentElement,{childList:true,subtree:true});}";
 
         private static string BuildPageScript(string css)
         {
@@ -708,11 +708,10 @@ namespace MuseClient
             + "for(var i=0;i<els.length;i++){if(__vis(els[i])&&__lab(els[i]).indexOf('打开聊天和旁聊')>=0){__fire(els[i]);return 'opened';}}"
             + "return 'none';})()";
 
-        // The chat panel's header button ignores synthetic JS clicks
-        // (verified live: only trusted input toggles the panel), so
-        // panel open/close goes through CDP Input.dispatchMouseEvent,
-        // which produces trusted events. The JS toggle stays as a
-        // fallback when CDP is unavailable.
+        // Opening the panel goes through CDP Input.dispatchMouseEvent
+        // (trusted events at the header button's rect — reachable while
+        // the panel is closed). Coordinate clicks cannot CLOSE it: the
+        // open panel covers the button (see PanelCloseScript below).
         private const string HeaderRectScript = "(function(){" + LabJs + VisJs
             + "var els=document.querySelectorAll('button,[role=\"button\"],a');"
             + "for(var i=0;i<els.length;i++){if(__vis(els[i])&&__lab(els[i]).indexOf('打开聊天和旁聊')>=0){"
@@ -757,6 +756,20 @@ namespace MuseClient
             if (await ToggleChatPanelCdpAsync()) return "opened";
             return await ExecPageScript(HistoryOpenScript);
         }
+
+        // Closing the OPEN panel is a different problem from opening it
+        // (v1.4.3 recon): the open panel OVERLAYS the header toggle
+        // button, so every coordinate-based click — synthetic __fire
+        // events and even CDP Input.dispatchMouseEvent at the button's
+        // own rect — lands on the panel, not the button, and nothing
+        // toggles. A direct el.click() bypasses hit-testing and DOES
+        // toggle it (verified live via the diag channel: visible nav
+        // rows 3 -> 0). So the close path tries el.click() first and
+        // keeps the CDP toggle as the fallback.
+        private const string PanelCloseScript = "(function(){" + LabJs + VisJs
+            + "var els=document.querySelectorAll('button,[role=\"button\"],a');"
+            + "for(var i=0;i<els.length;i++){if(__vis(els[i])&&__lab(els[i]).indexOf('打开聊天和旁聊')>=0){els[i].click();return 'clicked';}}"
+            + "return 'none';})()";
 
         private const string HistoryExtractScript = "(function(){" + VisJs
             + "var rows=document.querySelectorAll('[class*=\"group/nav-row\"]');var out=[];"
@@ -813,6 +826,64 @@ namespace MuseClient
                     : _historyAutoRetry == 2 ? 8000
                     : _historyAutoRetry == 3 ? 15000 : 25000;
                 ScheduleHistoryAuto(delay);
+            }
+        }
+
+        // Probe-and-toggle until the page's chat panel reports closed
+        // (bounded attempts), then arm ONE delayed recheck: the app has
+        // been seen restoring the panel open on its own shortly after a
+        // scrape, so if it reopens within a few seconds we close it once
+        // more. Deliberately NOT a standing watchdog — if the user opens
+        // the panel by hand afterwards, it stays open.
+        private bool _panelCloseBusy;
+        private bool _panelRecheckArmed;
+
+        private async Task EnsureChatPanelClosedAsync()
+        {
+            if (_panelCloseBusy) return;
+            _panelCloseBusy = true;
+            try
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    string p = await ExecPageScript(HistoryProbeScript);
+                    if (p != "open") break;
+                    // el.click() first (the only thing that reaches the
+                    // covered toggle button); CDP toggle as fallback.
+                    if (i % 2 == 0)
+                        await ExecPageScript(PanelCloseScript);
+                    else
+                        await ToggleChatPanelAsync();
+                    await Task.Delay(650);
+                }
+            }
+            finally
+            {
+                _panelCloseBusy = false;
+            }
+            if (!_panelRecheckArmed)
+            {
+                _panelRecheckArmed = true;
+                _ = RecheckPanelClosedAsync();
+            }
+        }
+
+        private async Task RecheckPanelClosedAsync()
+        {
+            await Task.Delay(3500);
+            _panelRecheckArmed = false;
+            if (_historyBusy || _panelCloseBusy) return;
+            string p = await ExecPageScript(HistoryProbeScript);
+            if (p == "open")
+            {
+                await ExecPageScript(PanelCloseScript);
+                await Task.Delay(650);
+                string p2 = await ExecPageScript(HistoryProbeScript);
+                if (p2 == "open")
+                {
+                    await ToggleChatPanelAsync();
+                    await Task.Delay(650);
+                }
             }
         }
 
@@ -875,16 +946,14 @@ namespace MuseClient
                 {
                     NoteHistoryFailure();
                 }
-                if (opened || !_historyInitialCloseDone)
-                {
-                    await ToggleChatPanelAsync(); // toggle closed
-                    await Task.Delay(500);
-                    string still = await ExecPageScript(HistoryProbeScript);
-                    if (still == "open")
-                    {
-                        await ToggleChatPanelAsync();
-                    }
-                }
+                // v1.4.3: the panel must END CLOSED after every scrape,
+                // whoever opened it. The v1.4.2 code only closed it when
+                // this refresh had opened it (or on the very first
+                // refresh), so a panel the app had restored open — or a
+                // toggle that did not take — stayed open in the
+                // acceptance screenshots. ('opened' is now informational
+                // only; the close no longer depends on it.)
+                await EnsureChatPanelClosedAsync();
             }
             catch
             {
@@ -1863,7 +1932,7 @@ namespace MuseClient
     internal sealed class SidebarPanel : Panel
     {
         private ThemeDef _theme = Themes.A;
-        private readonly Font _wordmarkFont = new Font("Microsoft YaHei UI", 22.5F, FontStyle.Bold);
+        private readonly Font _wordmarkFont = new Font("Microsoft YaHei UI", 24F, FontStyle.Bold);
         private readonly Font _groupFont = new Font("Microsoft YaHei UI", 10F);
         private float _scale = 1f;
         private int _histDividerY = -1;
@@ -1899,6 +1968,15 @@ namespace MuseClient
         public SidebarPanel()
         {
             DoubleBuffered = true;
+            // ResizeRedraw (v1.4.3): without it, growing the panel only
+            // repaints the newly exposed strip and BIT-BLTs the rest —
+            // the centered logo (the one element whose position depends
+            // on the card's full width) kept its small-window position
+            // after maximizing, reading as a ~45px left shift next to a
+            // full-width card. This — not a bad width measurement — was
+            // the real cause of the "logo drifts left when maximized"
+            // defect chased through v1.4.2/v1.4.3.
+            SetStyle(ControlStyles.ResizeRedraw, true);
             BackColor = Themes.A.PageBg;
             Search = new SearchBoxControl();
             NewChat = new NavRowButton
@@ -1995,6 +2073,73 @@ namespace MuseClient
                 _scale = v;
                 LayoutChildren();
                 Invalidate();
+            }
+        }
+
+        // Wordmark ink metrics (v1.4.3): _wmInkWidth is the width of the
+        // actual glyphs of "Muse" as DrawText renders them, and
+        // _wmInkLeft is the bearing between the draw origin and the
+        // first ink pixel. Measured offscreen, cached per layout scale.
+        private int _wmInkWidth = -1;
+        private int _wmInkLeft;
+        private float _wmInkScale = -1f;
+        private float _wmInkDpiX;
+        private float _wmInkDpiY;
+
+        private void EnsureWordmarkInk(Graphics g)
+        {
+            // Keyed on scale AND the paint DC's DPI: a first paint can
+            // land in a transitional DPI context during startup, and a
+            // width cached from that frame must not stick for the whole
+            // session (the v1.4.3 diag builds caught exactly that).
+            if (_wmInkWidth >= 0 && Math.Abs(_wmInkScale - _scale) < 0.001f
+                && Math.Abs(_wmInkDpiX - g.DpiX) < 0.5f
+                && Math.Abs(_wmInkDpiY - g.DpiY) < 0.5f)
+                return;
+            _wmInkScale = _scale;
+            _wmInkDpiX = g.DpiX;
+            _wmInkDpiY = g.DpiY;
+            _wmInkWidth = 0;
+            _wmInkLeft = 0;
+            try
+            {
+                using (var bmp = new Bitmap(900, 160))
+                {
+                    bmp.SetResolution(g.DpiX, g.DpiY);
+                    using (var gg = Graphics.FromImage(bmp))
+                    {
+                        gg.Clear(Color.White);
+                        TextRenderer.DrawText(gg, "Muse", _wordmarkFont,
+                            new Point(20, 20), Color.Black,
+                            TextFormatFlags.Left | TextFormatFlags.Top
+                            | TextFormatFlags.SingleLine
+                            | TextFormatFlags.NoPadding);
+                    }
+                    int minX = int.MaxValue, maxX = -1;
+                    for (int y = 0; y < bmp.Height; y++)
+                    {
+                        for (int x = 0; x < bmp.Width; x++)
+                        {
+                            Color c = bmp.GetPixel(x, y);
+                            if (c.R < 200 || c.G < 200 || c.B < 200)
+                            {
+                                if (x < minX) minX = x;
+                                if (x > maxX) maxX = x;
+                            }
+                        }
+                    }
+                    if (maxX >= 0)
+                    {
+                        _wmInkLeft = minX - 20;
+                        _wmInkWidth = maxX - minX + 1;
+                    }
+                }
+            }
+            catch
+            {
+                // Rough fallback so the layout never breaks.
+                _wmInkWidth = L(88);
+                _wmInkLeft = 0;
             }
         }
 
@@ -2098,18 +2243,16 @@ namespace MuseClient
             }
 
             // logo mark: gradient rounded square with a white sparkle
-            // Wordmark width is MEASURED on the paint DC (v1.4.2 fix): the
-            // old hard-coded 56px box was narrower than the real glyphs,
-            // so the final "e" of "Muse" was clipped by the text rect.
-            int markSize = L(48);
+            // The wordmark's width is its RENDERED INK width, measured
+            // offscreen with the exact DrawText call used below (v1.4.3),
+            // keyed on scale + DC DPI. (The "shifts left when maximized"
+            // defect itself was stale preserved paint — ResizeRedraw,
+            // see the constructor — but ink truth is the safer measure:
+            // a hard-coded box clipped the final "e" in v1.4.1.)
+            EnsureWordmarkInk(g);
+            int markSize = L(52);
             int logoGap = L(10);
-            // Measure with the SAME GDI path that draws the wordmark
-            // (TextRenderer.DrawText below): GDI+ MeasureString over-reads
-            // this font by ~2x, which pushed the "centered" group left.
-            int wmWidth = TextRenderer.MeasureText(g, "Muse", _wordmarkFont,
-                new Size(int.MaxValue, int.MaxValue),
-                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width
-                + L(4);
+            int wmWidth = _wmInkWidth;
             int logoTotal = markSize + logoGap + wmWidth;
             int logoX = card.X + Math.Max(0, (card.Width - logoTotal) / 2);
             var logoRect = new Rectangle(logoX, card.Y + L(20), markSize, markSize);
@@ -2140,9 +2283,11 @@ namespace MuseClient
                 g.FillPolygon(brush, star);
             }
 
-            // wordmark next to the logo
-            var wmRect = new Rectangle(logoRect.Right + logoGap, logoRect.Y,
-                wmWidth, markSize);
+            // wordmark next to the logo: the draw rect starts one
+            // left-bearing before the ink, so the ink itself lands
+            // exactly at logoRect.Right + logoGap.
+            var wmRect = new Rectangle(logoRect.Right + logoGap - _wmInkLeft,
+                logoRect.Y, wmWidth + _wmInkLeft + L(4), markSize);
             TextRenderer.DrawText(g, "Muse", _wordmarkFont, wmRect, _theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter
                 | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
